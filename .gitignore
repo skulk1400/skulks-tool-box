@@ -1,0 +1,52 @@
+# Dependencies
+node_modules/
+
+# Web / Vite / Vercel output
+dist/
+.vercel/
+coverage/
+*.tsbuildinfo
+
+# Local environment & secrets (examples stay tracked)
+.env
+.env.*
+!.env.example
+
+# Android local machine paths, keystores and build output
+android/local.properties
+android/.gradle/
+android/.idea/
+android/build/
+android/app/build/
+android/app/release/
+android/app/src/main/assets/public/
+android/capacitor-cordova-android-plugins/
+*.keystore
+*.jks
+*.pem
+*.key
+keystore.properties
+android/keystore.properties
+
+# Built APKs/AABs and release staging
+artifacts/
+*.apk
+*.aab
+
+# Safe update backups & scratch extraction
+.stb/backups/
+.stb/tmp/
+
+# Editors / OS
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+!.vscode/tasks.json
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Logs
+*.log
+npm-debug.log*

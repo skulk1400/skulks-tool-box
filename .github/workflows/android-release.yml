@@ -1,0 +1,353 @@
+name: Build Android APK & publish release
+
+on:
+  workflow_dispatch:
+    inputs:
+      versionName:
+        description: 'Version name (blank = stb.version.json)'
+        required: false
+        type: string
+      versionCode:
+        description: 'Positive integer versionCode (blank = stb.version.json)'
+        required: false
+        type: string
+      configuration:
+        description: 'Gradle variant'
+        required: true
+        default: 'release'
+        type: choice
+        options:
+          - 'release'
+          - 'debug'
+      publish:
+        description: 'Publish GitHub Release and update public/releases.json (signed release only)'
+        required: true
+        default: true
+        type: boolean
+      prerelease:
+        description: 'Mark GitHub Release as a pre-release'
+        required: true
+        default: false
+        type: boolean
+      notes:
+        description: 'Release notes (one bullet per line; blank = auto summary)'
+        required: false
+        type: string
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stb-android-release
+  cancel-in-progress: false
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      STB_VERSION_NAME: ''
+      STB_VERSION_CODE: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Accept SDK licenses & ensure platform/build-tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-37" "build-tools;37.0.0" "platform-tools" >/dev/null
+
+      - name: Resolve version, tag & publish plan
+        id: plan
+        shell: bash
+        env:
+          IN_VERSION_NAME: ${{ inputs.versionName }}
+          IN_VERSION_CODE: ${{ inputs.versionCode }}
+          IN_CONFIG: ${{ inputs.configuration }}
+          IN_PUBLISH: ${{ inputs.publish }}
+          IN_PRERELEASE: ${{ inputs.prerelease }}
+          IN_NOTES: ${{ inputs.notes }}
+          HAS_KS: ${{ secrets.STB_KEYSTORE_BASE64 != '' }}
+          HAS_KS_STORE_PW: ${{ secrets.STB_STORE_PASSWORD != '' }}
+          HAS_KS_ALIAS: ${{ secrets.STB_KEY_ALIAS != '' }}
+          HAS_KS_KEY_PW: ${{ secrets.STB_KEY_PASSWORD != '' }}
+        run: |
+          set -euo pipefail
+          V_FILE=$(node -p "require('./stb.version.json').versionName")
+          C_FILE=$(node -p "require('./stb.version.json').versionCode")
+          PREV_CODE=$(node -p "Number(require('./public/releases.json').latest?.versionCode ?? 0)")
+          PREV_PUBLISHED=$(node -p "Boolean(require('./public/releases.json').latest?.publishedAt)")
+
+          if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
+            TAG="$GITHUB_REF_NAME"
+            V_NAME="$V_FILE"
+            V_CODE="$C_FILE"
+            CONFIG="release"
+            PUBLISH="true"
+            if [[ "$TAG" == *-* ]]; then PRERELEASE="true"; else PRERELEASE="false"; fi
+            if [[ "$TAG" != "v$V_NAME" ]]; then
+              echo "::error::Tag $TAG does not match stb.version.json versionName $V_FILE. Bump stb.version.json before tagging."
+              exit 1
+            fi
+          else
+            V_NAME="${IN_VERSION_NAME:-$V_FILE}"
+            V_CODE="${IN_VERSION_CODE:-$C_FILE}"
+            CONFIG="${IN_CONFIG:-release}"
+            PUBLISH="${IN_PUBLISH:-true}"
+            PRERELEASE="${IN_PRERELEASE:-false}"
+            TAG="v$V_NAME"
+          fi
+
+          if [[ ! "$V_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid versionName '$V_NAME' (use x.y.z or x.y.z-rc.1)."
+            exit 1
+          fi
+          if [[ ! "$V_CODE" =~ ^[0-9]+$ ]] || (( V_CODE < 1 )); then
+            echo "::error::versionCode must be a positive integer (got '$V_CODE')."
+            exit 1
+          fi
+          if [[ "$PUBLISH" == "true" ]]; then
+            if [[ "$CONFIG" != "release" ]]; then
+              echo "::error::Only release builds may be published to GitHub Releases. Set publish=false for debug artifacts."
+              exit 1
+            fi
+            if [[ "$PREV_PUBLISHED" == "true" ]] && (( V_CODE <= PREV_CODE )); then
+              echo "::error::versionCode $V_CODE must be greater than the already-published versionCode $PREV_CODE."
+              exit 1
+            fi
+            if [[ "$HAS_KS" != "true" || "$HAS_KS_STORE_PW" != "true" || "$HAS_KS_ALIAS" != "true" || "$HAS_KS_KEY_PW" != "true" ]]; then
+              echo "::error::Publishing requires 4 repo secrets: STB_KEYSTORE_BASE64, STB_STORE_PASSWORD, STB_KEY_ALIAS, STB_KEY_PASSWORD (see docs/RELEASES-VERCEL.md)."
+              exit 1
+            fi
+          fi
+
+          NOTES_FILE="$RUNNER_TEMP/stb-release-notes.md"
+          if [[ -n "${IN_NOTES:-}" ]]; then
+            printf '%s\n' "$IN_NOTES" > "$NOTES_FILE"
+          else
+            {
+              echo "- Skulks Tool Box (STB) $V_NAME (versionCode $V_CODE) for Android 8.0+ (API 26)."
+              echo "- STB Music: local MediaStore/SAF library, playlists, queue, 10-band EQ, crossfade, background & lock-screen controls."
+              echo "- This Phone: read-only hardware, storage, display, camera & network report with Android settings shortcuts."
+              echo "- Verify stb-release.apk against stb-release.apk.sha256 before sideloading. Matching signing key required for in-place upgrades."
+            } > "$NOTES_FILE"
+          fi
+
+          {
+            echo "version_name=$V_NAME"
+            echo "version_code=$V_CODE"
+            echo "tag=$TAG"
+            echo "configuration=$CONFIG"
+            echo "publish=$PUBLISH"
+            echo "prerelease=$PRERELEASE"
+            echo "notes_file=$NOTES_FILE"
+          } >> "$GITHUB_OUTPUT"
+          echo "STB_VERSION_NAME=$V_NAME" >> "$GITHUB_ENV"
+          echo "STB_VERSION_CODE=$V_CODE" >> "$GITHUB_ENV"
+          echo "[STB] Plan: $TAG (code $V_CODE), $CONFIG, publish=$PUBLISH"
+
+      - name: Determine default branch
+        id: repo
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "default_branch=$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)" >> "$GITHUB_OUTPUT"
+
+      - name: Decode release keystore (when secrets are configured)
+        if: ${{ env.STB_VERSION_NAME != '' && secrets.STB_KEYSTORE_BASE64 != '' }}
+        shell: bash
+        env:
+          KS_B64: ${{ secrets.STB_KEYSTORE_BASE64 }}
+          KS_STORE_PASSWORD: ${{ secrets.STB_STORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.STB_KEY_ALIAS }}
+          KS_KEY_PASSWORD: ${{ secrets.STB_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KS_PATH="$RUNNER_TEMP/stb-release.keystore"
+          printf '%s' "$KS_B64" | base64 -d > "$KS_PATH"
+          chmod 600 "$KS_PATH"
+          {
+            printf 'storeFile=%s\n' "$KS_PATH"
+            printf 'storePassword=%s\n' "$KS_STORE_PASSWORD"
+            printf 'keyAlias=%s\n' "$KS_ALIAS"
+            printf 'keyPassword=%s\n' "$KS_KEY_PASSWORD"
+          } > android/keystore.properties
+          chmod 600 android/keystore.properties
+          echo "[STB] Signing material staged in runner temp (values never logged)."
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install & verify shared app
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run typecheck
+          npm run lint -- --max-warnings=0
+          npm test
+          npm run build
+          npx cap sync android
+
+      - name: Assemble Android APK
+        shell: bash
+        working-directory: android
+        run: |
+          set -euo pipefail
+          TASK=":app:assembleRelease"
+          if [[ "${{ steps.plan.outputs.configuration }}" == "debug" ]]; then TASK=":app:assembleDebug"; fi
+          ./gradlew "$TASK" --no-daemon --stacktrace --console=plain \
+            -PSTB_VERSION_NAME="${{ steps.plan.outputs.version_name }}" \
+            -PSTB_VERSION_CODE="${{ steps.plan.outputs.version_code }}"
+
+      - name: Stage APK, verify signature & compute SHA-256
+        id: apk
+        shell: bash
+        run: |
+          set -euo pipefail
+          CONFIG="${{ steps.plan.outputs.configuration }}"
+          PUBLISH="${{ steps.plan.outputs.publish }}"
+          mkdir -p artifacts/android
+          APKSIGNER="$(ls -1d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)/apksigner"
+
+          if [[ "$CONFIG" == "debug" ]]; then
+            SRC="android/app/build/outputs/apk/debug/app-debug.apk"
+            NAME="stb-${{ steps.plan.outputs.version_name }}-debug.apk"
+          elif [[ -f android/app/build/outputs/apk/release/app-release.apk ]]; then
+            SRC="android/app/build/outputs/apk/release/app-release.apk"
+            NAME="stb-release.apk"
+          else
+            SRC="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+            NAME="stb-${{ steps.plan.outputs.version_name }}-release-unsigned.apk"
+          fi
+          test -f "$SRC"
+          cp "$SRC" "artifacts/android/$NAME"
+
+          if "$APKSIGNER" verify --print-certs "artifacts/android/$NAME" > "$RUNNER_TEMP/apksigner.txt" 2>&1; then
+            SIG_STATUS="verified"
+            head -n 3 "$RUNNER_TEMP/apksigner.txt"
+          else
+            SIG_STATUS="unsigned-or-invalid"
+            cat "$RUNNER_TEMP/apksigner.txt"
+          fi
+          if [[ "$PUBLISH" == "true" && "$SIG_STATUS" != "verified" ]]; then
+            echo "::error::Refusing to publish an unsigned or unverifiable APK."
+            exit 1
+          fi
+
+          if [[ "$PUBLISH" == "true" && -f android/keystore.properties ]]; then
+            # Guard against accidentally uploading a debug-signed APK under a release name.
+            if grep -qi "CN=Android Debug" "$RUNNER_TEMP/apksigner.txt"; then
+              echo "::error::APK is signed with an Android Debug certificate; refusing to publish."
+              exit 1
+            fi
+          fi
+
+          (cd artifacts/android && sha256sum "$NAME" > "$NAME.sha256")
+          echo "apk_path=artifacts/android/$NAME" >> "$GITHUB_OUTPUT"
+          echo "apk_name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "sig_status=$SIG_STATUS" >> "$GITHUB_OUTPUT"
+          ls -lh "artifacts/android/$NAME"
+          cat "artifacts/android/$NAME.sha256"
+
+      - name: Generate public/releases.json from built APK
+        if: steps.plan.outputs.publish == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          PUBLISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          node scripts/release-manifest.mjs \
+            --repo "$GITHUB_REPOSITORY" \
+            --tag "${{ steps.plan.outputs.tag }}" \
+            --apk "${{ steps.apk.outputs.apk_path }}" \
+            --asset-name stb-release.apk \
+            --version "${{ steps.plan.outputs.version_name }}" \
+            --version-code "${{ steps.plan.outputs.version_code }}" \
+            --published-at "$PUBLISHED_AT" \
+            --notes-file "${{ steps.plan.outputs.notes_file }}"
+          node scripts/release-manifest.mjs --check
+          cp public/releases.json artifacts/android/releases.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stb-${{ steps.plan.outputs.version_name }}-code${{ steps.plan.outputs.version_code }}-${{ steps.plan.outputs.configuration }}
+          path: |
+            artifacts/android/*.apk
+            artifacts/android/*.sha256
+            artifacts/android/releases.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Create or update GitHub Release
+        if: steps.plan.outputs.publish == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.plan.outputs.tag }}"
+          TITLE="Skulks Tool Box ${{ steps.plan.outputs.version_name }}"
+          FLAGS=()
+          if [[ "${{ steps.plan.outputs.prerelease }}" == "true" ]]; then FLAGS+=(--prerelease); fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "[STB] Release $TAG exists; uploading refreshed assets."
+            gh release upload "$TAG" \
+              "${{ steps.apk.outputs.apk_path }}" \
+              "${{ steps.apk.outputs.apk_path }}.sha256" \
+              artifacts/android/releases.json \
+              --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes-file "${{ steps.plan.outputs.notes_file }}" "${FLAGS[@]}"
+          else
+            gh release create "$TAG" \
+              "${{ steps.apk.outputs.apk_path }}" \
+              "${{ steps.apk.outputs.apk_path }}.sha256" \
+              artifacts/android/releases.json \
+              --title "$TITLE" \
+              --notes-file "${{ steps.plan.outputs.notes_file }}" \
+              "${FLAGS[@]}"
+          fi
+          gh release view "$TAG" --json url,tagName,assets --jq '{url, tagName, assets: [.assets[].name]}'
+
+      - name: Commit releases.json so Vercel redeploys /download
+        if: steps.plan.outputs.publish == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ steps.repo.outputs.default_branch }}
+        run: |
+          set -euo pipefail
+          cp public/releases.json "$RUNNER_TEMP/releases.json"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin "$DEFAULT_BRANCH"
+          git switch --detach "origin/$DEFAULT_BRANCH"
+          cp "$RUNNER_TEMP/releases.json" public/releases.json
+          if git diff --quiet -- public/releases.json; then
+            echo "[STB] public/releases.json on $DEFAULT_BRANCH already matches."
+            exit 0
+          fi
+          git add public/releases.json
+          git commit -m "chore(release): publish APK feed ${{ steps.plan.outputs.tag }} [skip ci]"
+          if ! git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$DEFAULT_BRANCH"; then
+            echo "::warning::Could not push public/releases.json to $DEFAULT_BRANCH (branch protection or missing workflow contents:write). The release IS live; download artifacts/android/releases.json from this run (or the releases.json release asset), copy it to public/releases.json, and push to trigger Vercel."
+            exit 0
+          fi
+          echo "[STB] Updated public/releases.json on $DEFAULT_BRANCH; connected Vercel project will redeploy."

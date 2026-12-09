@@ -1,0 +1,27 @@
+{
+  "files.associations": {
+    "*.ps1": "powershell",
+    "variables.gradle": "groovy"
+  },
+  "files.exclude": {
+    "**/.gradle": true,
+    "**/node_modules": false,
+    "android/app/build": true,
+    "android/app/src/main/assets/public": true
+  },
+  "search.exclude": {
+    "**/node_modules": true,
+    "**/dist": true,
+    "**/android/app/build": true,
+    "**/android/.gradle": true,
+    "**/android/app/src/main/assets/public": true,
+    "**/artifacts": true,
+    "**/.stb": true
+  },
+  "typescript.tsdk": "node_modules/typescript/lib",
+  "typescript.enablePromptUseWorkspaceTsdk": true,
+  "eslint.workingDirectories": [{ "mode": "auto" }],
+  "editor.formatOnSave": false,
+  "terminal.integrated.defaultProfile.windows": "PowerShell",
+  "java.configuration.updateBuildConfiguration": "disabled"
+}

@@ -1,0 +1,38 @@
+{
+  "name": "Skulks Tool Box · STB",
+  "short_name": "STB",
+  "description": "Focused phone tools and STB Music with crossfade, EQ, playlists and local-first privacy.",
+  "id": "/",
+  "start_url": "/music",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0d1013",
+  "theme_color": "#0d1013",
+  "categories": ["utilities", "music", "productivity"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "STB Music",
+      "short_name": "Music",
+      "url": "/music",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "EQ & Crossfade",
+      "short_name": "DSP",
+      "url": "/music?view=dsp",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Get Android APK",
+      "short_name": "Get STB",
+      "url": "/download",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

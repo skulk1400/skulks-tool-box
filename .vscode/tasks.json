@@ -1,0 +1,71 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "STB: Web dev server",
+      "type": "shell",
+      "command": "npm run dev",
+      "options": { "shell": { "executable": "powershell.exe", "args": ["-NoLogo"] } },
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "dedicated" }
+    },
+    {
+      "label": "STB: Verify (typecheck + lint + tests + web build)",
+      "type": "shell",
+      "command": "npm run verify",
+      "options": { "shell": { "executable": "powershell.exe", "args": ["-NoLogo"] } },
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": ["$tsc"]
+    },
+    {
+      "label": "STB: Build debug APK",
+      "type": "shell",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\build-apk.ps1 -Configuration Debug -OpenFolder",
+      "options": { "shell": { "executable": "powershell.exe", "args": ["-NoLogo"] } },
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "STB: Build release APK (requires android\\keystore.properties)",
+      "type": "shell",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\build-apk.ps1 -Configuration Release -OpenFolder",
+      "options": { "shell": { "executable": "powershell.exe", "args": ["-NoLogo"] } },
+      "problemMatcher": []
+    },
+    {
+      "label": "STB: Sync web build into Android",
+      "type": "shell",
+      "command": "npm run cap:sync",
+      "options": { "shell": { "executable": "powershell.exe", "args": ["-NoLogo"] } },
+      "problemMatcher": []
+    },
+    {
+      "label": "STB: Open Android project in Android Studio",
+      "type": "shell",
+      "command": "npm run android:open",
+      "options": { "shell": { "executable": "powershell.exe", "args": ["-NoLogo"] } },
+      "problemMatcher": []
+    },
+    {
+      "label": "STB: Configure GitHub Releases repository",
+      "type": "shell",
+      "command": "node .\\scripts\\release-manifest.mjs --configure-only",
+      "options": { "shell": { "executable": "powershell.exe", "args": ["-NoLogo"] } },
+      "problemMatcher": []
+    },
+    {
+      "label": "STB: Apply update ZIP (prompts for path)",
+      "type": "shell",
+      "command": "$z = Read-Host 'Full path to stb-update-*.zip'; powershell -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\apply-update.ps1 -ZipPath $z",
+      "options": { "shell": { "executable": "powershell.exe", "args": ["-NoLogo"] } },
+      "problemMatcher": []
+    },
+    {
+      "label": "STB: Pack update ZIP from git changes",
+      "type": "shell",
+      "command": "powershell -NoProfile -ExecutionPolicy Bypass -File .\\scripts\\new-update.ps1",
+      "options": { "shell": { "executable": "powershell.exe", "args": ["-NoLogo"] } },
+      "problemMatcher": []
+    }
+  ]
+}

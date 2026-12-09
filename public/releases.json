@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "appId": "ke.skulks.toolbox",
+  "productName": "Skulks Tool Box",
+  "github": {
+    "owner": "skulk1400",
+    "repo": "skulks-tool-box",
+    "configured": true
+  },
+  "latest": {
+    "version": "0.1.0",
+    "versionCode": 1,
+    "publishedAt": null,
+    "minAndroid": "Android 8.0 (API 26)",
+    "assetName": "stb-release.apk",
+    "downloadUrl": null,
+    "sha256": null,
+    "sizeBytes": null,
+    "notes": [
+      "STB Music v0.1: dual-deck crossfade, EQ presets, bass boost, playlists, queue and sleep timer.",
+      "Android native engine: MediaStore/SAF library access, background playback, audio focus and lock-screen controls.",
+      "This Phone: read-only hardware, display, camera, storage and network report with Android settings shortcuts."
+    ]
+  }
+}

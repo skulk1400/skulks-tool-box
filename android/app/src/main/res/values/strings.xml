@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Skulks Tool Box</string>
+    <string name="title_activity_main">Skulks Tool Box</string>
+    <string name="package_name">ke.skulks.toolbox</string>
+    <string name="custom_url_scheme">ke.skulks.toolbox</string>
+    <string name="notification_channel_playback">STB Music playback</string>
+    <string name="notification_channel_description">Ongoing dual-deck playback and transport controls</string>
+</resources>
