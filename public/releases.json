@@ -10,16 +10,17 @@
   "latest": {
     "version": "0.1.0",
     "versionCode": 1,
-    "publishedAt": null,
+    "publishedAt": "2026-12-10T04:16:53.000Z",
     "minAndroid": "Android 8.0 (API 26)",
     "assetName": "stb-release.apk",
-    "downloadUrl": null,
-    "sha256": null,
-    "sizeBytes": null,
+    "downloadUrl": "https://github.com/skulk1400/skulks-tool-box/releases/download/v0.1.0/stb-release.apk",
+    "sha256": "d47de8de94e7d4ca4dbd40c90142e5afe9afd21296485234c17682f70953c83e",
+    "sizeBytes": 2084356,
     "notes": [
-      "STB Music v0.1: dual-deck crossfade, EQ presets, bass boost, playlists, queue and sleep timer.",
-      "Android native engine: MediaStore/SAF library access, background playback, audio focus and lock-screen controls.",
-      "This Phone: read-only hardware, display, camera, storage and network report with Android settings shortcuts."
+      "Skulks Tool Box (STB) 0.1.0 (versionCode 1) for Android 8.0+ (API 26).",
+      "STB Music: local MediaStore/SAF library, playlists, queue, 10-band EQ, crossfade, background & lock-screen controls.",
+      "This Phone: read-only hardware, storage, display, camera & network report with Android settings shortcuts.",
+      "Verify stb-release.apk against stb-release.apk.sha256 before sideloading. Matching signing key required for in-place upgrades."
     ]
   }
 }
