@@ -1,0 +1,19 @@
+# Deterministic line endings across Windows checkouts, update ZIPs and Linux CI.
+* text=auto
+
+# Shell entrypoints MUST stay LF: CRLF breaks `#!/bin/sh` (exit 126 / bad interpreter) on CI.
+/android/gradlew text eol=lf
+/android/gradlew.bat text eol=crlf
+*.sh text eol=lf
+*.bash text eol=lf
+
+# Source, workflows and PowerShell scripts normalize to LF in git (PS 5.1+ executes LF fine).
+*.{ts,tsx,js,mjs,cjs,json,css,html,svg,yml,yaml,md,java,groovy,properties,pro,xml} text eol=lf
+*.ps1 text eol=lf
+.nvmrc text eol=lf
+.gitignore text eol=lf
+.gitattributes text eol=lf
+
+# Binary assets / packages are never line-ending converted.
+*.{png,jpg,jpeg,webp,gif,ico,icns,woff,woff2,ttf,otf,mp3,wav,flac,ogg,m4a} binary
+*.{jar,keystore,jks,p12,pfx,apk,aab,zip} binary

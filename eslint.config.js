@@ -39,7 +39,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['src/app/settings.tsx', 'src/features/music/state/MusicContext.tsx', 'src/main.tsx'],
+    files: ['src/app/settings.tsx', 'src/features/music/state/MusicContext.tsx', 'src/features/tools/state/ToolsContext.tsx', 'src/main.tsx'],
     rules: {
       'react-refresh/only-export-components': 'off',
     },

@@ -53,11 +53,11 @@ jobs:
       STB_VERSION_NAME: ''
       STB_VERSION_CODE: ''
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '24'
           cache: npm
@@ -177,9 +177,10 @@ jobs:
           else
             {
               echo "- Skulks Tool Box (STB) $V_NAME (versionCode $V_CODE) for Android 8.0+ (API 26)."
-              echo "- STB Music: local MediaStore/SAF library, playlists, queue, 10-band EQ, crossfade, background & lock-screen controls."
-              echo "- This Phone: read-only hardware, storage, display, camera & network report with Android settings shortcuts."
-              echo "- Verify stb-release.apk against stb-release.apk.sha256 before sideloading. Matching signing key required for in-place upgrades."
+              echo "- Tools home: search, favorites, most-opened counts, plus offline Documents, Quick Convert, Link Scanner, Focus Mode & Clip Inbox."
+              echo "- Android SAF Save, system Share, tap-only clipboard paste, Share-to-STB Clip Inbox & Do Not Disturb shortcut — zero new permissions."
+              echo "- STB Music (local MediaStore/SAF, playlists, 10-band EQ, crossfade, lock-screen controls) & This Phone (read-only report + settings panels)."
+              echo "- Verify stb-release.apk against stb-release.apk.sha256 before sideloading. Same signing key required for in-place upgrades; new-cert Play Protect reputation prompts are expected for sideloads."
             } > "$NOTES_FILE"
           fi
 
@@ -227,7 +228,7 @@ jobs:
           chmod 600 android/keystore.properties
           echo "[STB] Signing material staged in runner temp (values never logged)."
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
 
       - name: Install & verify shared app
         shell: bash
@@ -325,7 +326,7 @@ jobs:
           node scripts/release-manifest.mjs --check
           cp public/releases.json artifacts/android/releases.json
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: stb-${{ steps.plan.outputs.version_name }}-code${{ steps.plan.outputs.version_code }}-${{ steps.plan.outputs.configuration }}
           path: |

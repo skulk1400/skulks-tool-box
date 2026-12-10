@@ -85,7 +85,7 @@ $script:ProtectedPrefixes = @(
 )
 $script:ProtectedExact = @(
   'android/local.properties', 'android/keystore.properties', 'keystore.properties',
-  '.env', 'stb-update.json'
+  '.env', 'stb-update.json', 'public/releases.json'
 )
 
 function Test-ProtectedPath([string]$Rel) {
@@ -222,7 +222,8 @@ if (-not (Test-Path -LiteralPath $zipFull -PathType Leaf)) {
 
 $versionInfo = Get-Content -LiteralPath (Join-Path $Root 'stb.version.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $workDir = Join-Path $Root ('.stb\tmp\apply-' + [Guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $workDir -Force | Out-Null
+# Staging + SHA-256 verification always run (even under -WhatIf); only project/backup mutations honor WhatIf.
+New-Item -ItemType Directory -Path $workDir -Force -WhatIf:$false | Out-Null
 $archive = [System.IO.Compression.ZipFile]::OpenRead($zipFull)
 
 try {
@@ -253,6 +254,7 @@ try {
   }
 
   $operations = @()
+  $manifestUpdateId = ''
   if ($null -ne $manifest) {
     if ([string](Get-Prop $manifest 'format') -ne 'stb-update' -or [int](Get-Prop $manifest 'schemaVersion') -ne 1) {
       throw 'Unsupported stb-update.json format (expected format=stb-update, schemaVersion=1).'
@@ -305,7 +307,7 @@ try {
       if ($totalBytes -gt (200MB)) { throw 'Uncompressed update exceeds 200 MB safety limit.' }
       $stage = Join-Path $workDir ($op.Path.Replace('/', [System.IO.Path]::DirectorySeparatorChar))
       $stageDir = Split-Path -Parent $stage
-      if (-not (Test-Path -LiteralPath $stageDir)) { New-Item -ItemType Directory -Path $stageDir -Force | Out-Null }
+      if (-not (Test-Path -LiteralPath $stageDir)) { New-Item -ItemType Directory -Path $stageDir -Force -WhatIf:$false | Out-Null }
       $inStream = $op.Entry.Open()
       $outStream = [System.IO.File]::Create($stage)
       try {
@@ -322,6 +324,18 @@ try {
       }
       $op | Add-Member -NotePropertyName StagedFile -NotePropertyValue $stage
     }
+  }
+
+  if ($WhatIfPreference) {
+    $previewId = if ($manifestUpdateId) { $manifestUpdateId } else { [System.IO.Path]::GetFileNameWithoutExtension($zipFull) }
+    $verifyNote = if ($null -ne $manifest) { 'manifest SHA-256 verified' } else { 'no manifest; entries staged only' }
+    Write-Step "WhatIf preview: $previewId ($($operations.Count) operations, $([Math]::Round($totalBytes / 1MB, 2)) MiB staged; $verifyNote)"
+    foreach ($op in $operations) {
+      $verb = if ($op.Action -eq 'upsert') { 'M' } else { 'D' }
+      Write-Host "  [WhatIf] $verb $($op.Path)"
+    }
+    Write-Step 'WhatIf complete: no project files, backups, stb.version.json, npm install or -Verify runs were changed/started.'
+    return
   }
 
   $updateId = if ($manifestUpdateId) { $manifestUpdateId } else { [System.IO.Path]::GetFileNameWithoutExtension($zipFull) }
@@ -369,12 +383,20 @@ try {
     Write-Utf8NoBom (Join-Path $backupDir 'rollback.json') (($rollbackState | ConvertTo-Json -Depth 6) + "`n")
 
     if ($manifestUpdateId) {
-      $versionInfo | Add-Member -NotePropertyName lastUpdateId -NotePropertyValue $manifestUpdateId -Force
+      # Re-read stb.version.json AFTER file writes: an update may bump versionName/versionCode.
+      # Merging onto the pre-apply $versionInfo snapshot would clobber the newly applied version.
+      $versionPath = Join-Path $Root 'stb.version.json'
+      $postVersion = if (Test-Path -LiteralPath $versionPath -PathType Leaf) {
+        Get-Content -LiteralPath $versionPath -Raw -Encoding UTF8 | ConvertFrom-Json
+      } else {
+        $versionInfo
+      }
+      $postVersion | Add-Member -NotePropertyName lastUpdateId -NotePropertyValue $manifestUpdateId -Force
       $seqValue = Get-Prop $manifest 'sequence'
       if ($null -ne $seqValue -and [int]$seqValue -gt 0) {
-        $versionInfo | Add-Member -NotePropertyName updateSequence -NotePropertyValue ([int]$seqValue) -Force
+        $postVersion | Add-Member -NotePropertyName updateSequence -NotePropertyValue ([int]$seqValue) -Force
       }
-      Write-Utf8NoBom (Join-Path $Root 'stb.version.json') (($versionInfo | ConvertTo-Json -Depth 6) + "`n")
+      Write-Utf8NoBom $versionPath (($postVersion | ConvertTo-Json -Depth 6) + "`n")
     }
   }
 
@@ -408,5 +430,5 @@ try {
   }
 } finally {
   $archive.Dispose()
-  if (Test-Path -LiteralPath $workDir) { Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue }
+  if (Test-Path -LiteralPath $workDir) { Remove-Item -LiteralPath $workDir -Recurse -Force -ErrorAction SilentlyContinue -WhatIf:$false }
 }

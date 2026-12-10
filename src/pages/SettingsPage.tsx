@@ -24,10 +24,12 @@ import { StbMusicNative } from '../features/music/native/StbMusicPlugin';
 import { useMusicData, useMusicPlayer } from '../features/music/state/MusicContext';
 import { formatBytes } from '../features/music/lib/format';
 import { estimateWebStorage, formatBytesAuto } from '../features/phone/lib/webProbe';
+import { useTools } from '../features/tools/state/ToolsContext';
 import version from '../../stb.version.json';
 
 export function SettingsPage() {
   const { settings, updateSettings } = useAppSettings();
+  const { usage, resetToolUsage, clips } = useTools();
   const {
     nativeAndroid,
     tracks,
@@ -195,9 +197,23 @@ export function SettingsPage() {
             <button type="button" className="button button-ghost button-small" onClick={() => void askPersistentStorage()}><LockKeyhole size={14} /> Request persistent storage</button>
           </div>
         )}
+        <div className="settings-row">
+          <div>
+            <strong>Tools home · favorites & open counts</strong>
+            <small>{usage.favorites.length} favorite{usage.favorites.length === 1 ? '' : 's'} · {Object.keys(usage.entries).length} tools opened · {clips.length} saved clips</small>
+          </div>
+          <button
+            type="button"
+            className="button button-ghost button-small"
+            disabled={!usage.favorites.length && !Object.keys(usage.entries).length}
+            onClick={() => { resetToolUsage(); notify('Favorites and “Opened N×” counts cleared. Clips and notes are untouched.', 'info'); }}
+          >
+            <RotateCcw size={14} /> Reset favorites & counts
+          </button>
+        </div>
         {confirmReset ? (
           <div className="inline-confirm">
-            <span>Reset STB appearance and scan filters to defaults? Music, playlists and DSP are untouched.</span>
+            <span>Reset STB appearance and scan filters to defaults? Music, playlists, notes, clips and DSP are untouched.</span>
             <button type="button" className="button button-secondary button-small" onClick={() => { updateSettings(DEFAULT_APP_SETTINGS); setConfirmReset(false); notify('Toolbox preferences reset.', 'success'); }}>Reset preferences</button>
             <button type="button" className="button button-ghost button-small" onClick={() => setConfirmReset(false)}>Cancel</button>
           </div>
@@ -212,7 +228,7 @@ export function SettingsPage() {
           <span className="version-pill">v{version.versionName} · code {version.versionCode}</span>
         </div>
         <p>
-          Skulks Tool Box is a local-first utility bench. Module 01 is <strong>STB Music</strong>; Module 02 is <strong>This Phone</strong>. One React + TypeScript + Vite codebase runs on Vercel and inside Capacitor on Android.
+          Skulks Tool Box is a local-first utility bench: <strong>01 STB Music</strong>, <strong>02 This Phone</strong>, <strong>03 Documents</strong>, <strong>04 Quick Convert</strong>, <strong>05 Link Scanner</strong>, <strong>06 Focus Mode</strong> and <strong>07 Clip Inbox</strong>. One React + TypeScript + Vite codebase runs on Vercel and inside Capacitor on Android.
         </p>
         <dl className="spec-list compact">
           <div><dt>Package ID</dt><dd className="mono">{version.appId}</dd></div>
@@ -227,6 +243,7 @@ export function SettingsPage() {
           </p>
         </div>
         <div className="button-row">
+          <Link to="/" className="button button-secondary button-small">All tools</Link>
           <Link to="/download" className="button button-secondary button-small"><Download size={14} /> Android APK & releases</Link>
           <Link to="/phone" className="button button-ghost button-small"><Info size={14} /> This Phone</Link>
           <a className="button button-ghost button-small" href="/releases.json" target="_blank" rel="noreferrer"><GitHubIcon size={14} /> Release metadata</a>

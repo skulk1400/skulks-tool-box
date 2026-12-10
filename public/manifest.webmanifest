@@ -1,21 +1,49 @@
 {
   "name": "Skulks Tool Box · STB",
   "short_name": "STB",
-  "description": "Focused phone tools and STB Music with crossfade, EQ, playlists and local-first privacy.",
+  "description": "Offline-first everyday utilities, Focus, Clip Inbox, converters, Link Scanner, Documents and STB Music.",
   "id": "/",
-  "start_url": "/music",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#0d1013",
   "theme_color": "#0d1013",
-  "categories": ["utilities", "music", "productivity"],
+  "categories": ["utilities", "productivity", "music"],
   "icons": [
     { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
     { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
+  "share_target": {
+    "action": "/clips",
+    "method": "GET",
+    "enctype": "application/x-www-form-urlencoded",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  },
   "shortcuts": [
+    {
+      "name": "Quick Convert",
+      "short_name": "Convert",
+      "url": "/convert",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Link Scanner",
+      "short_name": "Scan Link",
+      "url": "/link-scanner",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Focus Mode",
+      "short_name": "Focus",
+      "url": "/focus",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
     {
       "name": "STB Music",
       "short_name": "Music",
@@ -26,12 +54,6 @@
       "name": "EQ & Crossfade",
       "short_name": "DSP",
       "url": "/music?view=dsp",
-      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
-    },
-    {
-      "name": "Get Android APK",
-      "short_name": "Get STB",
-      "url": "/download",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
     }
   ]

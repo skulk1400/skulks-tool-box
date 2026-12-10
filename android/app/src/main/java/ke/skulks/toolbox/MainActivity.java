@@ -1,5 +1,6 @@
 package ke.skulks.toolbox;
 
+import android.content.Intent;
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;
 import com.getcapacitor.BridgeActivity;
@@ -13,5 +14,13 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(StbDevicePlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+        StbDevicePlugin.enqueueSharedIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        StbDevicePlugin.enqueueSharedIntent(intent);
     }
 }

@@ -216,6 +216,7 @@ export type SettingsTarget =
   | 'display'
   | 'nightDisplay'
   | 'sound'
+  | 'dnd'
   | 'battery'
   | 'batterySaver'
   | 'usageAccess'
@@ -236,10 +237,38 @@ export type SettingsTarget =
   | 'developer'
   | 'unknownSources';
 
+export interface NativeSavePayload {
+  fileName: string;
+  mimeType: string;
+  text?: string;
+  base64?: string;
+}
+
+export interface NativeSharePayload {
+  title?: string;
+  text?: string;
+  fileName?: string;
+  mimeType?: string;
+  base64?: string;
+}
+
+export interface SharedTextPayload {
+  available: boolean;
+  text?: string;
+  title?: string;
+  receivedAt?: number;
+}
+
 export interface StbDeviceNativePlugin {
   getDeviceReport(): Promise<AndroidDeviceReport>;
   openSettings(options: { target: SettingsTarget }): Promise<{ opened: boolean; label: string; fallback?: boolean }>;
   setClipboard(options: { text: string; label?: string }): Promise<{ copied: boolean }>;
+  readClipboard(): Promise<{ hasText: boolean; text: string; truncated?: boolean; reason?: string }>;
+  saveFile(options: NativeSavePayload): Promise<{ saved: boolean; uri?: string; bytes?: number }>;
+  shareContent(options: NativeSharePayload): Promise<{ shared: boolean }>;
+  openExternal(options: { url: string }): Promise<{ opened: boolean }>;
+  consumeSharedText(): Promise<SharedTextPayload>;
+  addListener(eventName: 'sharedText', listener: (event: { available: boolean; receivedAt?: number }) => void): Promise<{ remove: () => Promise<void> }>;
 }
 
 export const StbDeviceNative = registerPlugin<StbDeviceNativePlugin>('StbDevice');

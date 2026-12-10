@@ -88,8 +88,11 @@ function Normalize-StbPath([string]$Rel) {
   $rel2 = $Rel.Replace('\', '/').TrimStart('/')
   if ([string]::IsNullOrWhiteSpace($rel2) -or $rel2 -match '(^|/)\.\.(/|$)' -or $rel2 -match '^[A-Za-z]:') { throw "Unsafe path '$Rel'" }
   $lower = $rel2.ToLowerInvariant()
-  if ($lower -match '^(node_modules|dist|\.git|artifacts|coverage|\.stb)/' -or $lower -match '^android/(\.gradle|build|app/build)/' -or $lower -eq 'android/local.properties' -or $lower -match '(^|/)keystore\.properties$' -or $lower -match '\.(jks|keystore|pem|key|apk|aab)$' -or ($lower -match '(^|/)\.env' -and $lower -ne '.env.example')) {
+  if ($lower -match '^(node_modules|dist|\.git|artifacts|coverage|\.stb)/' -or $lower -match '^android/(\.gradle|build|app/build|app/release|app/src/main/assets/public|capacitor-cordova-android-plugins)/' -or $lower -eq 'android/local.properties' -or $lower -match '(^|/)keystore\.properties$' -or $lower -match '\.(jks|keystore|pem|key|p12|pfx|apk|aab)$' -or ($lower -match '(^|/)\.env' -and $lower -ne '.env.example')) {
     throw "Refusing to pack local/generated/secret file '$Rel'"
+  }
+  if ($lower -eq 'stb-update.json' -or $lower -eq 'public/releases.json') {
+    throw "Refusing to pack '$Rel' (stb-update.json is generated per ZIP; CI owns public/releases.json)."
   }
   return $rel2
 }

@@ -102,4 +102,20 @@ describe('GitHub Actions workflow guardrails', () => {
     expect(chmodAt).toBeGreaterThanOrEqual(0);
     expect(invokeAt).toBeGreaterThan(chmodAt);
   });
+
+  it('uses Node-24-native action majors verified against upstream action.yml manifests', () => {
+    const dir = resolve(process.cwd(), '.github/workflows');
+    const files = readdirSync(dir).filter((name) => /\.ya?ml$/i.test(name));
+    const legacyNode20 = /^\s*-?\s*uses:\s*(?:actions\/(?:checkout|setup-node|upload-artifact)@v[1-4]|gradle\/actions\/setup-gradle@v[1-4])\b/m;
+    for (const name of files) {
+      const yml = readFileSync(join(dir, name), 'utf8');
+      expect(yml, `${name} still pins a Node-20-era action major`).not.toMatch(legacyNode20);
+    }
+    const android = readFileSync(join(dir, 'android-release.yml'), 'utf8');
+    expect(android).toContain('uses: actions/checkout@v6');
+    expect(android).toContain('uses: actions/setup-node@v6');
+    expect(android).toContain('uses: actions/setup-java@v5');
+    expect(android).toContain('uses: gradle/actions/setup-gradle@v5');
+    expect(android).toContain('uses: actions/upload-artifact@v6');
+  });
 });

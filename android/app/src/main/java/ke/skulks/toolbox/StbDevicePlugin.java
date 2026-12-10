@@ -31,6 +31,8 @@ import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Debug;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Process;
 import android.os.StatFs;
 import android.os.storage.StorageManager;
@@ -39,6 +41,7 @@ import android.os.storage.StorageVolume;
 import android.provider.Settings;
 import android.telephony.TelephonyManager;
 import android.text.TextUtils;
+import android.util.Base64;
 import android.util.Range;
 import android.util.SizeF;
 import android.view.Display;
@@ -47,21 +50,29 @@ import android.hardware.display.DisplayManager;
 import android.view.Surface;
 import android.view.View;
 import android.view.WindowInsets;
+import androidx.activity.result.ActivityResult;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.FileReader;
+import java.io.OutputStream;
 import java.lang.reflect.Method;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.security.Security;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -78,12 +89,88 @@ import org.json.JSONObject;
  */
 @CapacitorPlugin(name = "StbDevice")
 public class StbDevicePlugin extends Plugin {
+    private static final int MAX_SAVE_BYTES = 24 * 1024 * 1024;
+    private static final int MAX_SHARE_FILE_BYTES = 16 * 1024 * 1024;
+    private static final int MAX_TEXT_PAYLOAD_CHARS = 100_000;
+    private static final int MAX_SHARED_INTENT_CHARS = 20_000;
+    private static final long SHARED_CACHE_TTL_MS = 24L * 60 * 60 * 1000;
+
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    private static final Object SHARE_LOCK = new Object();
+    @Nullable private static StbDevicePlugin activeInstance;
+    @Nullable private static JSObject pendingSharedPayload;
+
+    @Override
+    public void load() {
+        super.load();
+        activeInstance = this;
+    }
 
     @Override
     protected void handleOnDestroy() {
+        if (activeInstance == this) activeInstance = null;
         executor.shutdownNow();
         super.handleOnDestroy();
+    }
+
+    // ---------------------------------------------------------------------
+    // Share-to-STB text handoff (ACTION_SEND text/plain). Treated as untrusted data:
+    // capped, never auto-opened, never resolved as an EXTRA_STREAM URI.
+    // ---------------------------------------------------------------------
+
+    public static void enqueueSharedIntent(@Nullable Intent intent) {
+        if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return;
+        String type = intent.getType();
+        if (type != null && !type.toLowerCase(Locale.ROOT).startsWith("text/")) return;
+        CharSequence raw = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        if (raw == null) return;
+        String text = raw.toString().replace("\r\n", "\n").replace('\r', '\n').trim();
+        if (text.isEmpty()) return;
+        if (text.length() > MAX_SHARED_INTENT_CHARS) text = text.substring(0, MAX_SHARED_INTENT_CHARS);
+        CharSequence subjectSeq = intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT);
+        String title = subjectSeq != null ? subjectSeq.toString().trim() : "";
+        if (title.length() > 160) title = title.substring(0, 160);
+
+        JSObject payload = new JSObject();
+        payload.put("text", text);
+        payload.put("title", title);
+        payload.put("receivedAt", System.currentTimeMillis());
+        StbDevicePlugin target;
+        synchronized (SHARE_LOCK) {
+            pendingSharedPayload = payload;
+            target = activeInstance;
+        }
+        if (target != null) {
+            target.mainHandler.post(() -> {
+                if (target.hasListeners("sharedText")) {
+                    JSObject signal = new JSObject();
+                    signal.put("available", true);
+                    signal.put("receivedAt", payload.optLong("receivedAt", System.currentTimeMillis()));
+                    target.notifyListeners("sharedText", signal, false);
+                }
+            });
+        }
+    }
+
+    @PluginMethod
+    public void consumeSharedText(PluginCall call) {
+        JSObject payload;
+        synchronized (SHARE_LOCK) {
+            payload = pendingSharedPayload;
+            pendingSharedPayload = null;
+        }
+        JSObject out = new JSObject();
+        if (payload == null) {
+            out.put("available", false);
+        } else {
+            out.put("available", true);
+            out.put("text", payload.getString("text", ""));
+            out.put("title", payload.getString("title", ""));
+            out.put("receivedAt", payload.optLong("receivedAt", System.currentTimeMillis()));
+        }
+        call.resolve(out);
     }
 
     @PluginMethod
@@ -112,6 +199,293 @@ public class StbDevicePlugin extends Plugin {
         JSObject out = new JSObject();
         out.put("copied", copied);
         call.resolve(out);
+    }
+
+    /** Tap-only foreground clipboard read. STB never polls the clipboard in the background. */
+    @PluginMethod
+    public void readClipboard(PluginCall call) {
+        mainHandler.post(() -> {
+            JSObject out = new JSObject();
+            try {
+                ClipboardManager clipboard = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                if (clipboard == null || !clipboard.hasPrimaryClip()) {
+                    out.put("hasText", false);
+                    out.put("text", "");
+                    call.resolve(out);
+                    return;
+                }
+                ClipData clip = clipboard.getPrimaryClip();
+                CharSequence raw = clip != null && clip.getItemCount() > 0 ? clip.getItemAt(0).coerceToText(getContext()) : null;
+                if (raw == null || raw.length() == 0) {
+                    out.put("hasText", false);
+                    out.put("text", "");
+                    call.resolve(out);
+                    return;
+                }
+                String text = raw.toString();
+                boolean truncated = text.length() > MAX_TEXT_PAYLOAD_CHARS;
+                if (truncated) text = text.substring(0, MAX_TEXT_PAYLOAD_CHARS);
+                out.put("hasText", true);
+                out.put("text", text);
+                if (truncated) out.put("truncated", true);
+                call.resolve(out);
+            } catch (SecurityException error) {
+                out.put("hasText", false);
+                out.put("text", "");
+                out.put("reason", "Android only lets the focused app read the clipboard. Keep STB in the foreground and tap Paste.");
+                call.resolve(out);
+            }
+        });
+    }
+
+    /** Saves text or base64 bytes via Android's Storage Access Framework — no storage permission needed. */
+    @PluginMethod
+    public void saveFile(PluginCall call) {
+        if (getActivity() == null) {
+            call.reject("Open STB in the foreground to choose a save location.");
+            return;
+        }
+        String mimeType = cleanMimeType(call.getString("mimeType", "application/octet-stream"));
+        String fileName = safeFileName(call.getString("fileName", "stb-export.bin"), extensionForMime(mimeType));
+        String text = call.getString("text", null);
+        String base64 = call.getString("base64", null);
+        long estimatedBytes;
+        if (text != null) {
+            estimatedBytes = text.getBytes(StandardCharsets.UTF_8).length;
+        } else if (base64 != null) {
+            int compactLength = 0;
+            for (int i = 0; i < base64.length(); i++) if (!Character.isWhitespace(base64.charAt(i))) compactLength++;
+            estimatedBytes = (compactLength / 4L) * 3L;
+        } else {
+            call.reject("Nothing to save: provide text or base64 content.");
+            return;
+        }
+        if (estimatedBytes <= 0) {
+            call.reject("That content is empty — nothing was saved.");
+            return;
+        }
+        if (estimatedBytes > MAX_SAVE_BYTES) {
+            call.reject("Native save supports up to 24 MiB per file.");
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType(mimeType);
+        intent.putExtra(Intent.EXTRA_TITLE, fileName);
+        startActivityForResult(call, intent, "fileSaved");
+    }
+
+    @ActivityCallback
+    private void fileSaved(PluginCall call, ActivityResult result) {
+        JSObject out = new JSObject();
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            out.put("saved", false);
+            call.resolve(out);
+            return;
+        }
+        Uri uri = result.getData().getData();
+        String text = call.getString("text", null);
+        String base64 = call.getString("base64", null);
+        executor.execute(() -> {
+            try {
+                byte[] bytes = text != null
+                    ? text.getBytes(StandardCharsets.UTF_8)
+                    : Base64.decode(base64 != null ? base64 : "", Base64.DEFAULT);
+                if (bytes.length == 0 || bytes.length > MAX_SAVE_BYTES) {
+                    call.reject("Save payload is empty or exceeds 24 MiB.");
+                    return;
+                }
+                try (OutputStream stream = getContext().getContentResolver().openOutputStream(uri, "wt")) {
+                    if (stream == null) throw new IllegalStateException("Could not open the chosen destination.");
+                    stream.write(bytes);
+                    stream.flush();
+                }
+                out.put("saved", true);
+                out.put("uri", uri.toString());
+                out.put("bytes", bytes.length);
+                call.resolve(out);
+            } catch (IllegalArgumentException error) {
+                call.reject("Invalid Base64 file payload.", error);
+            } catch (Exception error) {
+                call.reject("Could not save file: " + error.getMessage(), error);
+            }
+        });
+    }
+
+    /** Shares text or a small generated file through Android's system share sheet. */
+    @PluginMethod
+    public void shareContent(PluginCall call) {
+        Activity activity = getActivity();
+        if (activity == null) {
+            call.reject("Open STB in the foreground to share.");
+            return;
+        }
+        String title = call.getString("title", "Skulks Tool Box");
+        String text = call.getString("text", null);
+        String base64 = call.getString("base64", null);
+        if (text != null && !text.trim().isEmpty()) {
+            if (text.length() > MAX_TEXT_PAYLOAD_CHARS) text = text.substring(0, MAX_TEXT_PAYLOAD_CHARS);
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_SUBJECT, title);
+            send.putExtra(Intent.EXTRA_TEXT, text);
+            launchChooser(send, title, call);
+            return;
+        }
+        if (base64 == null || base64.isEmpty()) {
+            call.reject("Nothing to share.");
+            return;
+        }
+        String mimeType = cleanMimeType(call.getString("mimeType", "application/octet-stream"));
+        String fileName = safeFileName(call.getString("fileName", "stb-share.bin"), extensionForMime(mimeType));
+        executor.execute(() -> {
+            try {
+                byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+                if (bytes.length == 0 || bytes.length > MAX_SHARE_FILE_BYTES) {
+                    call.reject("File sharing supports non-empty files up to 16 MiB.");
+                    return;
+                }
+                File dir = new File(getContext().getCacheDir(), "shared");
+                if (!dir.exists() && !dir.mkdirs()) throw new IllegalStateException("Could not prepare temporary share folder.");
+                pruneSharedCache(dir);
+                File file = new File(dir, System.currentTimeMillis() + "-" + fileName);
+                try (FileOutputStream stream = new FileOutputStream(file)) {
+                    stream.write(bytes);
+                    stream.flush();
+                }
+                Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", file);
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType(mimeType);
+                send.putExtra(Intent.EXTRA_SUBJECT, title);
+                send.putExtra(Intent.EXTRA_STREAM, uri);
+                send.setClipData(ClipData.newRawUri(fileName, uri));
+                send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                mainHandler.post(() -> launchChooser(send, title, call));
+            } catch (IllegalArgumentException error) {
+                call.reject("Invalid Base64 share payload.", error);
+            } catch (Exception error) {
+                call.reject("Could not prepare share: " + error.getMessage(), error);
+            }
+        });
+    }
+
+    private void launchChooser(Intent send, String title, PluginCall call) {
+        try {
+            Intent chooser = Intent.createChooser(send, title);
+            if (send.getClipData() != null) chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Activity activity = getActivity();
+            if (activity != null) activity.startActivity(chooser);
+            else {
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(chooser);
+            }
+            JSObject out = new JSObject();
+            out.put("shared", true);
+            call.resolve(out);
+        } catch (ActivityNotFoundException error) {
+            call.reject("No Android app is available to handle this share.", error);
+        }
+    }
+
+    private static void pruneSharedCache(File dir) {
+        File[] files = dir.listFiles();
+        if (files == null) return;
+        long cutoff = System.currentTimeMillis() - SHARED_CACHE_TTL_MS;
+        Arrays.sort(files, Comparator.comparingLong(File::lastModified));
+        for (int i = 0; i < files.length; i++) {
+            File f = files[i];
+            if (f.lastModified() < cutoff || i < files.length - 12) {
+                // Best-effort cleanup; active share grants remain valid for recent files.
+                //noinspection ResultOfMethodCallIgnored
+                f.delete();
+            }
+        }
+    }
+
+    /** Opens an http(s) link in the user's browser; rejects credentials, control chars and non-web schemes. */
+    @PluginMethod
+    public void openExternal(PluginCall call) {
+        String raw = call.getString("url", "");
+        if (raw == null || raw.trim().isEmpty() || raw.length() > 8192) {
+            call.reject("Enter a valid http:// or https:// URL.");
+            return;
+        }
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c < 0x20 || c == 0x7f || (c >= '\u200b' && c <= '\u200f') || (c >= '\u202a' && c <= '\u202e') || c == '\u2060' || (c >= '\u2066' && c <= '\u2069') || c == '\ufeff') {
+                call.reject("Blocked URL containing control or invisible formatting characters.");
+                return;
+            }
+        }
+        try {
+            URI parsed = new URI(raw.trim());
+            String scheme = parsed.getScheme();
+            if (scheme == null || !(scheme.equalsIgnoreCase("https") || scheme.equalsIgnoreCase("http")) || parsed.getHost() == null) {
+                call.reject("Only http:// and https:// links with a valid host can be opened externally.");
+                return;
+            }
+            if (!TextUtils.isEmpty(parsed.getUserInfo()) || (parsed.getRawAuthority() != null && parsed.getRawAuthority().contains("@"))) {
+                call.reject("Blocked URL with embedded username/@ authority. Remove credentials and open the exact host directly.");
+                return;
+            }
+            // Single-argument URI + toASCIIString preserves already-encoded %xx sequences without double-encoding.
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(parsed.toASCIIString()));
+            intent.addCategory(Intent.CATEGORY_BROWSABLE);
+            Activity activity = getActivity();
+            if (activity != null) activity.startActivity(intent);
+            else {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(intent);
+            }
+            JSObject out = new JSObject();
+            out.put("opened", true);
+            call.resolve(out);
+        } catch (ActivityNotFoundException error) {
+            call.reject("No browser is available to open that link.", error);
+        } catch (Exception error) {
+            call.reject("Could not parse that URL safely: " + error.getMessage(), error);
+        }
+    }
+
+    private static String cleanMimeType(String raw) {
+        if (raw == null) return "application/octet-stream";
+        String value = raw.trim().toLowerCase(Locale.ROOT);
+        int semi = value.indexOf(';');
+        if (semi >= 0) value = value.substring(0, semi).trim();
+        return value.matches("[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+") ? value : "application/octet-stream";
+    }
+
+    private static String extensionForMime(String mime) {
+        switch (mime) {
+            case "text/markdown": return "md";
+            case "text/plain": return "txt";
+            case "text/html": return "html";
+            case "application/json": return "json";
+            case "text/csv": return "csv";
+            case "image/png": return "png";
+            case "image/jpeg": return "jpg";
+            case "image/webp": return "webp";
+            default: return "bin";
+        }
+    }
+
+    private static String safeFileName(@Nullable String raw, String defaultExt) {
+        StringBuilder sb = new StringBuilder();
+        if (raw != null) {
+            for (int i = 0; i < raw.length(); i++) {
+                char c = raw.charAt(i);
+                boolean invalid = c < 0x20 || c == 0x7f || c == '<' || c == '>' || c == ':' || c == '"'
+                    || c == '/' || c == '\\' || c == '|' || c == '?' || c == '*';
+                sb.append(invalid ? '-' : c);
+            }
+        }
+        String name = sb.toString().replaceAll("-{2,}", "-").replaceAll("[ -]+\\.", ".").trim();
+        while (!name.isEmpty() && (name.startsWith(".") || name.startsWith(" ") || name.startsWith("-"))) name = name.substring(1);
+        while (!name.isEmpty() && (name.endsWith(".") || name.endsWith(" ") || name.endsWith("-"))) name = name.substring(0, name.length() - 1);
+        if (name.length() > 90) name = name.substring(0, 90).replaceAll("[. -]+$", "");
+        if (name.isEmpty() || name.matches("(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\\..*)?$")) name = "stb-export";
+        if (!name.contains(".")) name = name + "." + defaultExt;
+        return name;
     }
 
     @PluginMethod
@@ -178,6 +552,7 @@ public class StbDevicePlugin extends Plugin {
             case "display": return "Display";
             case "nightDisplay": return "Night Light";
             case "sound": return "Sound & vibration";
+            case "dnd": return "Do Not Disturb";
             case "battery": return "Battery";
             case "batterySaver": return "Battery saver";
             case "usageAccess": return "Usage access";
@@ -230,6 +605,12 @@ public class StbDevicePlugin extends Plugin {
                 list.add(new Candidate(Settings.ACTION_DISPLAY_SETTINGS, "Display"));
                 break;
             case "sound":
+                list.add(new Candidate(Settings.ACTION_SOUND_SETTINGS, "Sound & vibration"));
+                break;
+            case "dnd":
+                // AOSP DND screen (not a public SDK constant), then documented priority + sound fallbacks.
+                list.add(new Candidate("android.settings.ZEN_MODE_SETTINGS", "Do Not Disturb"));
+                list.add(new Candidate(Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS, "Do Not Disturb priority"));
                 list.add(new Candidate(Settings.ACTION_SOUND_SETTINGS, "Sound & vibration"));
                 break;
             case "battery":

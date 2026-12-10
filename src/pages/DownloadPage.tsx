@@ -59,7 +59,7 @@ export function DownloadPage() {
           <span className="eyebrow"><Smartphone size={13} /> ANDROID · CAPACITOR 9 · {latest?.minAndroid ?? 'Android 8.0 (API 26)'}+</span>
           <h1>Put the toolbox on your phone.</h1>
           <p>
-            Native Media3 playback service, lock-screen and headset controls, MediaStore & folder access, and This Phone device inspection—built from this same React codebase.
+            Everyday tools (Documents, Quick Convert, Link Scanner, Focus & Clip Inbox), native Media3 playback with lock-screen controls, and This Phone inspection—one React codebase. Save & share use Android’s system sheets with zero extra permissions.
           </p>
           <div className="button-row">
             {published && apkUrl ? (
@@ -113,9 +113,9 @@ export function DownloadPage() {
             <code>public/releases.json</code> revalidates on Vercel (<code>max-age=0, must-revalidate</code>), is fetched with <code>no-store</code>, and bypasses the service worker. The included GitHub Action builds the Android APK, uploads it to a tagged Release, records its size and SHA-256, and updates <code>public/releases.json</code> so Vercel redeploys with the new download URL.
           </p>
           <ol className="step-list">
-            <li><strong>Set your repository</strong> in <code>public/releases.json</code> (replace <code>YOUR_GITHUB_USERNAME</code> and set <code>configured: true</code>).</li>
-            <li><strong>Push to GitHub</strong> and run <code>Build Android APK & publish release</code> (Actions → Run workflow), or push a <code>v0.1.0</code>-style tag.</li>
-            <li><strong>Verify SHA-256</strong> below after downloading, then allow “Install unknown apps” in Android when prompted.</li>
+            <li><strong>Set your repository once:</strong> run <code>node scripts/release-manifest.mjs --configure-only --repo &lt;owner&gt;/&lt;repo&gt;</code> (writes <code>public/releases.json</code> with <code>configured: true</code>). After the first publish, CI owns this file—don’t hand-edit it for releases.</li>
+            <li><strong>Push to GitHub</strong> and run <code>Build Android APK &amp; publish release</code> (Actions → Run workflow; untick <code>publish</code> for a dry run), or push a <code>v{version.versionName}</code>-style tag matching <code>stb.version.json</code>.</li>
+            <li><strong>Verify SHA-256</strong> below after downloading, then allow “Install unknown apps” for your browser/file manager when Android asks.</li>
           </ol>
           {repoUrl && <a className="text-link" href={repoUrl} target="_blank" rel="noreferrer">{repoUrl} <ExternalLink size={12} /></a>}
           <pre className="code-block">{JSON.stringify(manifest ?? { productName: 'Skulks Tool Box', github: { owner: 'YOUR_GITHUB_USERNAME', repo: 'skulks-tool-box', configured: false } }, null, 2)}</pre>
@@ -157,6 +157,17 @@ export function DownloadPage() {
           <a className="text-link" href="/releases.json" target="_blank" rel="noreferrer"><FileJson size={14} /> Raw /releases.json <ExternalLink size={12} /></a>
           {releasesUrl && <a className="text-link" href={releasesUrl} target="_blank" rel="noreferrer">All releases <ExternalLink size={12} /></a>}
         </div>
+        <details className="play-protect-note">
+          <summary><ShieldAlert size={14} /> Seeing “app might be harmful” / unknown developer?</summary>
+          <div>
+            <p>
+              Sideloaded APKs from a new signing certificate often trigger a Play Protect <strong>reputation warning</strong> (for example, “Play Protect doesn’t recognize this app’s developer” or “this app might be harmful”). That is different from a <strong>“Harmful app blocked”</strong> alert naming a malware family.
+            </p>
+            <p>
+              Keep Play Protect <strong>on</strong>. Check that the download came from this GitHub repo and matches the SHA-256 above; if you built STB yourself and choose to proceed, use <strong>More details → Install anyway</strong>. Re-installs signed with the same key build reputation over time; switching keys resets it. If Play Protect ever reports a specific detection on a clean CI build, stop and appeal it as a false positive rather than disabling protection.
+            </p>
+          </div>
+        </details>
       </section>
 
       <section className="tool-card">
@@ -168,6 +179,8 @@ export function DownloadPage() {
           <div><strong>Music & audio</strong><p>Only requested when you tap “Scan this phone’s music” (Android 13+: <code>READ_MEDIA_AUDIO</code>; through Android 12L: <code>READ_EXTERNAL_STORAGE</code>). File/folder picking uses the system picker without broad access.</p></div>
           <div><strong>Media playback service</strong><p>Runs a foreground <code>mediaPlayback</code> service with a visible notification while audio plays in the background.</p></div>
           <div><strong>Notifications</strong><p>Android 13+ asks separately so media controls can appear reliably. Audio files are never uploaded.</p></div>
+          <div><strong>Utilities, save & share</strong><p>Documents, Quick Convert, Link Scanner, Focus and Clip Inbox add <strong>zero</strong> manifest permissions. Saving uses Android’s file picker (SAF), sharing uses the system sheet, clipboard reads happen only when you tap, and Share → STB accepts plain text into Clip Inbox.</p></div>
+          <div><strong>This Phone</strong><p>Read-only hardware/storage/battery report plus system settings deep links (including Do Not Disturb). Never reads IMEI, serial, ICCID, MAC address or phone number.</p></div>
           <div><strong>No Spotify catalog</strong><p>STB plays local files you own or have on device. It does not decrypt Spotify streams or apply EQ/crossfade to DRM-protected audio.</p></div>
         </div>
       </section>

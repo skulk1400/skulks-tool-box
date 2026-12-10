@@ -3,32 +3,61 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
 import {
+  ArrowLeftRight,
   ArrowUp,
   AudioLines,
+  Clipboard,
   Download,
+  FileText,
   Info,
+  LayoutGrid,
   ListMusic,
+  Menu,
   Moon,
+  MoreHorizontal,
   Music2,
   Settings,
+  ShieldCheck,
   Smartphone,
   Sun,
+  Timer,
   Wrench,
   X,
 } from 'lucide-react';
 import { StbWordmark } from '../brand/StbLogo';
 import { MiniPlayer } from '../features/music/components/MiniPlayer';
 import { useMusicData } from '../features/music/state/MusicContext';
+import { formatCountdown } from '../features/tools/lib/focus';
+import { useTools } from '../features/tools/state/ToolsContext';
 import version from '../../stb.version.json';
 import { useAppSettings } from './settings';
 
 const NAV_ITEMS = [
+  { to: '/', label: 'All Tools', sub: 'Search, favorites & bench', icon: LayoutGrid, end: true },
   { to: '/music', label: 'Music', sub: 'Player, EQ & crossfade', icon: Music2, end: false },
-  { to: '/phone', label: 'This Phone', sub: 'Device & storage inspector', icon: Smartphone, end: false },
+  { to: '/documents', label: 'Documents', sub: 'Notes, Markdown & PDF', icon: FileText, end: true },
+  { to: '/convert', label: 'Quick Convert', sub: 'CSV, Base64 & images', icon: ArrowLeftRight, end: true },
+  { to: '/link-scanner', label: 'Link Scanner', sub: 'Offline lookalike checks', icon: ShieldCheck, end: true },
+  { to: '/focus', label: 'Focus Mode', sub: 'Tasks & lock-safe timer', icon: Timer, end: true },
+  { to: '/clips', label: 'Clip Inbox', sub: 'Pinned snippets & shares', icon: Clipboard, end: true },
+  { to: '/phone', label: 'This Phone', sub: 'Device & storage inspector', icon: Smartphone, end: true },
   { to: '/download', label: 'Get Android APK', sub: 'GitHub Releases', icon: Download, end: true },
 ] as const;
 
+const MOBILE_TABS = [
+  { to: '/', label: 'Tools', icon: LayoutGrid, end: true },
+  { to: '/music', label: 'Music', icon: Music2, end: false },
+  { to: '/focus', label: 'Focus', icon: Timer, end: true },
+  { to: '/clips', label: 'Clips', icon: Clipboard, end: true },
+] as const;
+
 const PAGE_TITLES: Array<[RegExp, { title: string; slot: string }]> = [
+  [/^\/$/, { title: 'Tools', slot: '00 · TOOL BENCH' }],
+  [/^\/documents/, { title: 'Documents', slot: '03 · DOCUMENTS' }],
+  [/^\/convert/, { title: 'Quick Convert', slot: '04 · CONVERT' }],
+  [/^\/link-scanner/, { title: 'Link Scanner', slot: '05 · LINK SCANNER' }],
+  [/^\/focus/, { title: 'Focus Mode', slot: '06 · FOCUS' }],
+  [/^\/clips/, { title: 'Clip Inbox', slot: '07 · CLIP INBOX' }],
   [/^\/music\/player/, { title: 'Now Playing', slot: '01 · STB MUSIC' }],
   [/^\/music\/queue/, { title: 'Queue', slot: '01 · STB MUSIC' }],
   [/^\/music/, { title: 'Music', slot: '01 · STB MUSIC' }],
@@ -42,13 +71,32 @@ export function AppShell() {
   const navigate = useNavigate();
   const { notice, dismissNotice } = useMusicData();
   const { resolvedTheme, updateSettings } = useAppSettings();
+  const { focus, focusRemainingMs } = useTools();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
+  const locationRef = useRef(location);
+  locationRef.current = location;
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
 
   useEffect(() => {
     setDrawerOpen(false);
     if (!location.hash) mainRef.current?.scrollTo?.({ top: 0 });
   }, [location.pathname, location.search, location.hash]);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const close = () => setDrawerOpen(false);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close();
+    };
+    window.addEventListener('stb:close-modal', close);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('stb:close-modal', close);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [drawerOpen]);
 
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
@@ -59,11 +107,17 @@ export function AppShell() {
         window.dispatchEvent(new CustomEvent('stb:close-modal'));
         return;
       }
-      if (canGoBack || window.location.pathname !== '/music') {
+      const path = locationRef.current.pathname;
+      // Tools home is the Android back root; any deep-linked tool without in-app history returns home first.
+      if (path === '/') {
+        void CapApp.minimizeApp();
+        return;
+      }
+      if (canGoBack) {
         window.history.back();
         return;
       }
-      void CapApp.minimizeApp();
+      navigateRef.current('/', { replace: true });
     }).then((handle) => {
       if (cancelled) void handle.remove();
       else remove = () => void handle.remove();
@@ -74,8 +128,9 @@ export function AppShell() {
     };
   }, []);
 
-  const current = PAGE_TITLES.find(([pattern]) => pattern.test(location.pathname))?.[1] ?? PAGE_TITLES[2][1];
+  const current = PAGE_TITLES.find(([pattern]) => pattern.test(location.pathname))?.[1] ?? PAGE_TITLES[0][1];
   const isPlayer = location.pathname === '/music/player';
+  const focusLive = focus.status === 'running';
 
   return (
     <div className={`app-shell ${isPlayer ? 'player-route' : ''}`}>
@@ -83,22 +138,22 @@ export function AppShell() {
 
       <aside className="desktop-rail">
         <Link to="/" className="rail-brand" aria-label="Skulks Tool Box home"><StbWordmark /></Link>
-        <span className="rail-label">TOOLS</span>
+        <span className="rail-label">UTILITY BENCH</span>
         <nav className="rail-nav" aria-label="Primary">
           {NAV_ITEMS.map(({ to, label, sub, icon: Icon, end }) => (
             <NavLink key={to} to={to} end={end} className={({ isActive }) => `rail-link ${isActive ? 'is-active' : ''}`}>
-              <Icon size={19} />
-              <span><strong>{label}</strong><small>{sub}</small></span>
+              <Icon size={18} />
+              <span><strong>{label}</strong><small>{to === '/focus' && focusLive ? `Running · ${formatCountdown(focusRemainingMs)}` : sub}</small></span>
             </NavLink>
           ))}
           <NavLink to="/music/queue" className={({ isActive }) => `rail-link rail-sublink ${isActive ? 'is-active' : ''}`}>
-            <ListMusic size={17} /><span><strong>Queue</strong></span>
+            <ListMusic size={16} /><span><strong>Queue</strong></span>
           </NavLink>
         </nav>
         <div className="rail-spacer" />
         <div className="rail-boundary">
           <Wrench size={15} />
-          <p>Local files & device APIs only. No Spotify DRM streams.</p>
+          <p>Offline-first utilities & local audio. Zero new permissions in {version.versionName}.</p>
         </div>
         <nav className="rail-nav rail-bottom" aria-label="Toolbox">
           <NavLink to="/settings" className={({ isActive }) => `rail-link ${isActive ? 'is-active' : ''}`}>
@@ -113,9 +168,14 @@ export function AppShell() {
       <div className="app-main-column">
         {!isPlayer && (
           <header className="mobile-topbar">
-            <button type="button" className="mobile-brand-button" onClick={() => setDrawerOpen(true)} aria-label="Open toolbox menu">
-              <StbWordmark />
-            </button>
+            <div className="topbar-left">
+              <button type="button" className="icon-button topbar-menu-btn" onClick={() => setDrawerOpen(true)} aria-label="Open toolbox menu">
+                <Menu size={18} />
+              </button>
+              <Link to="/" className="mobile-brand-button" aria-label="Skulks Tool Box tools home">
+                <StbWordmark />
+              </Link>
+            </div>
             <div className="topbar-actions">
               <button
                 type="button"
@@ -147,22 +207,25 @@ export function AppShell() {
 
         {!isPlayer && (
           <nav className="mobile-tabbar" aria-label="Primary">
-            {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+            {MOBILE_TABS.map(({ to, label, icon: Icon, end }) => (
               <NavLink key={to} to={to} end={end} className={({ isActive }) => `tab-link ${isActive ? 'is-active' : ''}`}>
-                <Icon size={20} />
-                <span>{label === 'Get Android APK' ? 'APK' : label}</span>
+                <span className="tab-icon-wrap">
+                  <Icon size={20} />
+                  {to === '/focus' && focusLive && <span className="tab-live-dot" aria-label="Focus timer running" />}
+                </span>
+                <span>{to === '/focus' && focusLive ? formatCountdown(focusRemainingMs) : label}</span>
               </NavLink>
             ))}
-            <button type="button" className="tab-link" onClick={() => setDrawerOpen(true)} aria-label="More tools">
-              <Wrench size={20} />
-              <span>Tools</span>
+            <button type="button" className="tab-link" onClick={() => setDrawerOpen(true)} aria-label="More tools and phone inspector">
+              <MoreHorizontal size={20} />
+              <span>More</span>
             </button>
           </nav>
         )}
       </div>
 
       {drawerOpen && (
-        <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)}>
+        <div className="drawer-backdrop" data-modal-open="true" onClick={() => setDrawerOpen(false)}>
           <aside className="mobile-drawer" role="dialog" aria-modal="true" aria-label="Toolbox menu" onClick={(event) => event.stopPropagation()}>
             <div className="drawer-header">
               <StbWordmark />
@@ -171,7 +234,11 @@ export function AppShell() {
             <nav className="drawer-nav">
               {NAV_ITEMS.map(({ to, label, sub, icon: Icon, end }) => (
                 <NavLink key={to} to={to} end={end} className={({ isActive }) => `drawer-link ${isActive ? 'is-active' : ''}`}>
-                  <Icon size={19} /><span><strong>{label}</strong><small>{sub}</small></span>
+                  <Icon size={19} />
+                  <span>
+                    <strong>{label}</strong>
+                    <small>{to === '/focus' && focusLive ? `Running · ${formatCountdown(focusRemainingMs)}` : sub}</small>
+                  </span>
                 </NavLink>
               ))}
               <NavLink to="/music/queue" className={({ isActive }) => `drawer-link ${isActive ? 'is-active' : ''}`}>

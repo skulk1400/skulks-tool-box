@@ -1,11 +1,41 @@
-/* STB app-shell worker. Audio files never pass through this cache. */
-const VERSION = 'stb-shell-v0.1.0-b1';
-const SHELL = ['/', '/index.html', '/music', '/phone', '/download', '/manifest.webmanifest', '/icons/favicon.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/maskable-512.png'];
+/* STB app-shell worker. Audio files and APK/release feeds never pass through this cache. */
+const VERSION = 'stb-shell-v0.1.1-b1';
+const SHELL = [
+  '/',
+  '/index.html',
+  '/documents',
+  '/convert',
+  '/link-scanner',
+  '/focus',
+  '/clips',
+  '/music',
+  '/phone',
+  '/download',
+  '/manifest.webmanifest',
+  '/icons/favicon.svg',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
+  '/icons/maskable-512.png',
+];
+
+async function precacheShell(cache) {
+  await Promise.allSettled(SHELL.map((url) => cache.add(url)));
+  // Also pin the current hashed entry JS/CSS referenced by index.html so an offline cold start works.
+  try {
+    const response = await fetch('/index.html', { cache: 'no-cache' });
+    if (!response.ok) return;
+    const html = await response.text();
+    const assets = [...html.matchAll(/(?:src|href)=["'](\/assets\/[^"']+)["']/g)].map((match) => match[1]);
+    await Promise.allSettled([...new Set(assets)].map((url) => cache.add(url)));
+  } catch {
+    // Offline install still keeps whatever SHELL entries succeeded.
+  }
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(VERSION)
-      .then((cache) => Promise.allSettled(SHELL.map((url) => cache.add(url))))
+      .then((cache) => precacheShell(cache))
       .then(() => self.skipWaiting()),
   );
 });
@@ -35,7 +65,7 @@ self.addEventListener('fetch', (event) => {
           }
           return response;
         })
-        .catch(async () => (await caches.match('/index.html')) || (await caches.match(request)) || (await caches.match('/music'))),
+        .catch(async () => (await caches.match('/index.html')) || (await caches.match(request)) || (await caches.match('/'))),
     );
     return;
   }
