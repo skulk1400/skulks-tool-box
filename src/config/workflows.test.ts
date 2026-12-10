@@ -82,4 +82,14 @@ describe('GitHub Actions workflow guardrails', () => {
     expect(yml).toContain('Refusing to publish an unsigned or unverifiable APK.');
     expect(yml).toContain('CN=Android Debug');
   });
+
+  it('android release uses the runner SDK instead of broken setup-android@v3 and pins build-tools 37', () => {
+    const yml = readFileSync(resolve(process.cwd(), '.github/workflows/android-release.yml'), 'utf8');
+    expect(yml).not.toMatch(/^\s*-?\s*uses:\s*android-actions\/setup-android@v3\b/m);
+    expect(yml).not.toContain('android-actions/setup-android@v3');
+    expect(yml).not.toContain('sdkmanager tools');
+    expect(yml).toContain('uses: actions/setup-java@v5');
+    expect(yml).toContain('"platform-tools" "platforms;android-37" "build-tools;37.0.0"');
+    expect(yml).toContain('build-tools/37.0.0/apksigner');
+  });
 });

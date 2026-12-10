@@ -62,19 +62,49 @@ jobs:
           node-version: '24'
           cache: npm
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '21'
 
-      - uses: android-actions/setup-android@v3
-
-      - name: Accept SDK licenses & ensure platform/build-tools
+      # Use the GitHub-hosted runner's preinstalled Android SDK directly.
+      # The older setup-android v3 action requests Google's removed legacy `tools` package
+      # (and breaks under forced Node 24); only install STB's pinned SDK packages here.
+      - name: Accept SDK licenses & ensure platform/build-tools (runner SDK)
         shell: bash
         run: |
           set -euo pipefail
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-37" "build-tools;37.0.0" "platform-tools" >/dev/null
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [[ -z "$SDK_ROOT" || ! -d "$SDK_ROOT" ]]; then
+            echo "::error::Preinstalled Android SDK not found (ANDROID_HOME / ANDROID_SDK_ROOT unset)."
+            exit 1
+          fi
+          export ANDROID_HOME="$SDK_ROOT"
+          export ANDROID_SDK_ROOT="$SDK_ROOT"
+
+          SDKMANAGER=""
+          for candidate in "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "$(command -v sdkmanager || true)"; do
+            if [[ -n "$candidate" && -x "$candidate" ]]; then
+              SDKMANAGER="$candidate"
+              break
+            fi
+          done
+          if [[ -z "$SDKMANAGER" ]]; then
+            SDKMANAGER="$(ls -1 "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+          if [[ -z "$SDKMANAGER" || ! -x "$SDKMANAGER" ]]; then
+            echo "::error::sdkmanager not found under $SDK_ROOT/cmdline-tools."
+            exit 1
+          fi
+
+          echo "[STB] Runner SDK: $SDK_ROOT"
+          echo "[STB] sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          # Keep install output visible so any missing package name fails diagnosably.
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-37" "build-tools;37.0.0"
+          test -d "$SDK_ROOT/platforms/android-37"
+          test -x "$SDK_ROOT/build-tools/37.0.0/apksigner"
+          echo "[STB] SDK Platform 37 + Build-Tools 37.0.0 ready."
 
       - name: Resolve version, tag & publish plan
         id: plan
@@ -228,7 +258,11 @@ jobs:
           CONFIG="${{ steps.plan.outputs.configuration }}"
           PUBLISH="${{ steps.plan.outputs.publish }}"
           mkdir -p artifacts/android
-          APKSIGNER="$(ls -1d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)/apksigner"
+          APKSIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          if [[ ! -x "$APKSIGNER" ]]; then
+            APKSIGNER="$(ls -1d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)/apksigner"
+          fi
+          echo "[STB] apksigner: $APKSIGNER"
 
           if [[ "$CONFIG" == "debug" ]]; then
             SRC="android/app/build/outputs/apk/debug/app-debug.apk"
