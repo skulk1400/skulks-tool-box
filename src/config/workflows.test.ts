@@ -89,7 +89,9 @@ describe('GitHub Actions workflow guardrails', () => {
     expect(yml).not.toContain('android-actions/setup-android@v3');
     expect(yml).not.toContain('sdkmanager tools');
     expect(yml).toContain('uses: actions/setup-java@v5');
-    expect(yml).toContain('"platform-tools" "platforms;android-37" "build-tools;37.0.0"');
+    expect(yml).toContain('"platform-tools" "platforms;android-37.0" "build-tools;37.0.0"');
+    expect(yml).toContain('platforms/android-37.0');
+    expect(yml).not.toMatch(/platforms;android-37(?![.\d])/);
     expect(yml).toContain('build-tools/37.0.0/apksigner');
   });
 });

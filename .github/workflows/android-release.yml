@@ -99,10 +99,11 @@ jobs:
 
           echo "[STB] Runner SDK: $SDK_ROOT"
           echo "[STB] sdkmanager: $SDKMANAGER"
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          yes 2>/dev/null | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
           # Keep install output visible so any missing package name fails diagnosably.
-          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-37" "build-tools;37.0.0"
-          test -d "$SDK_ROOT/platforms/android-37"
+          # Google publishes API 37 under minor-versioned IDs (android-37.0 / .1 / .2); bare android-37 does not exist.
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
+          test -d "$SDK_ROOT/platforms/android-37.0"
           test -x "$SDK_ROOT/build-tools/37.0.0/apksigner"
           echo "[STB] SDK Platform 37 + Build-Tools 37.0.0 ready."
 
