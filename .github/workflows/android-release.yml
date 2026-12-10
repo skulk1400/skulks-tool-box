@@ -245,6 +245,8 @@ jobs:
         working-directory: android
         run: |
           set -euo pipefail
+          # Windows ZIP extracts / git add may drop +x from android/gradlew (exit 126); enforce it here.
+          chmod +x ./gradlew
           TASK=":app:assembleRelease"
           if [[ "${{ steps.plan.outputs.configuration }}" == "debug" ]]; then TASK=":app:assembleDebug"; fi
           ./gradlew "$TASK" --no-daemon --stacktrace --console=plain \

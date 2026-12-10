@@ -94,4 +94,12 @@ describe('GitHub Actions workflow guardrails', () => {
     expect(yml).not.toMatch(/platforms;android-37(?![.\d])/);
     expect(yml).toContain('build-tools/37.0.0/apksigner');
   });
+
+  it('android release restores gradlew +x before invoking it (Windows checkouts drop mode 100755)', () => {
+    const yml = readFileSync(resolve(process.cwd(), '.github/workflows/android-release.yml'), 'utf8');
+    const chmodAt = yml.indexOf('chmod +x ./gradlew');
+    const invokeAt = yml.indexOf('./gradlew "$TASK"');
+    expect(chmodAt).toBeGreaterThanOrEqual(0);
+    expect(invokeAt).toBeGreaterThan(chmodAt);
+  });
 });
