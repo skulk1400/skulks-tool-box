@@ -159,6 +159,7 @@ jobs:
             echo "configuration=$CONFIG"
             echo "publish=$PUBLISH"
             echo "prerelease=$PRERELEASE"
+            echo "has_keystore=$HAS_KS"
             echo "notes_file=$NOTES_FILE"
           } >> "$GITHUB_OUTPUT"
           echo "STB_VERSION_NAME=$V_NAME" >> "$GITHUB_ENV"
@@ -173,7 +174,8 @@ jobs:
         run: echo "default_branch=$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)" >> "$GITHUB_OUTPUT"
 
       - name: Decode release keystore (when secrets are configured)
-        if: ${{ env.STB_VERSION_NAME != '' && secrets.STB_KEYSTORE_BASE64 != '' }}
+        # `secrets` is not an allowed context in step `if:`; gate on plan's env-derived output instead.
+        if: ${{ steps.plan.outputs.has_keystore == 'true' }}
         shell: bash
         env:
           KS_B64: ${{ secrets.STB_KEYSTORE_BASE64 }}
