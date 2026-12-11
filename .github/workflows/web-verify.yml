@@ -32,6 +32,8 @@ jobs:
         run: npm ci
 
       - name: Typecheck, lint (zero warnings), unit tests & production build
+        env:
+          VITE_STB_GITHUB_REPO: ${{ github.repository }}
         run: |
           npm run typecheck
           npm run lint -- --max-warnings=0

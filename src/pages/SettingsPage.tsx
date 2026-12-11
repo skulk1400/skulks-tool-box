@@ -25,6 +25,8 @@ import { useMusicData, useMusicPlayer } from '../features/music/state/MusicConte
 import { formatBytes } from '../features/music/lib/format';
 import { estimateWebStorage, formatBytesAuto } from '../features/phone/lib/webProbe';
 import { useTools } from '../features/tools/state/ToolsContext';
+import { UpdatesSettingsCard } from '../features/updates/components/UpdatesSettingsCard';
+import { DailyTipsSettingsCard } from '../features/tips/components/DailyTipsSettingsCard';
 import version from '../../stb.version.json';
 
 export function SettingsPage() {
@@ -43,11 +45,13 @@ export function SettingsPage() {
   const [searchParams] = useSearchParams();
   const fileRef = useRef<HTMLInputElement>(null);
   const aboutRef = useRef<HTMLElement>(null);
+  const tipsRef = useRef<HTMLElement>(null);
   const [webQuota, setWebQuota] = useState<{ usage: number | null; quota: number | null } | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
 
   useEffect(() => {
     if (searchParams.get('section') === 'about') aboutRef.current?.scrollIntoView({ block: 'start' });
+    if (searchParams.get('section') === 'tips') tipsRef.current?.scrollIntoView({ block: 'start' });
   }, [searchParams]);
 
   useEffect(() => {
@@ -222,13 +226,17 @@ export function SettingsPage() {
         )}
       </section>
 
+      <DailyTipsSettingsCard ref={tipsRef} />
+
+      <UpdatesSettingsCard />
+
       <section ref={aboutRef} id="about" className="tool-card about-card">
         <div className="about-brand">
           <StbWordmark />
           <span className="version-pill">v{version.versionName} · code {version.versionCode}</span>
         </div>
         <p>
-          Skulks Tool Box is a local-first utility bench: <strong>01 STB Music</strong>, <strong>02 This Phone</strong>, <strong>03 Documents</strong>, <strong>04 Quick Convert</strong>, <strong>05 Link Scanner</strong>, <strong>06 Focus Mode</strong> and <strong>07 Clip Inbox</strong>. One React + TypeScript + Vite codebase runs on Vercel and inside Capacitor on Android.
+          Skulks Tool Box is a local-first utility bench: <strong>01 STB Music</strong>, <strong>02 This Phone</strong>, <strong>03 Documents</strong>, <strong>04 Quick Convert</strong>, <strong>05 Link Scanner</strong>, <strong>06 Focus Mode</strong> <strong>07 Clip Inbox</strong>, <strong>08 Clipboard Catcher</strong>, <strong>09 Bulk Downloader</strong>, <strong>10 Offline Videos</strong> and <strong>11 Code Generator</strong>. One React + TypeScript + Vite codebase runs on Vercel and inside Capacitor on Android.
         </p>
         <dl className="spec-list compact">
           <div><dt>Package ID</dt><dd className="mono">{version.appId}</dd></div>

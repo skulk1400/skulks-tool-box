@@ -48,3 +48,60 @@ No new `<uses-permission>` entries were added in `0006`.
 - `recordToolOpen` deduplicates repeat opens within **8 s**, increments integer `opens` only for known catalog IDs, and keeps `mostOpened` separate from explicit favorites.
 - **Settings → Reset favorites & counts** clears usage counts/favorites/recents only — clips, notes, documents and focus tasks stay intact.
 - Focus ticks on a 1 s interval while running and settles against `Date.now()`, so screen-off / background throttling cannot extend or shorten a phase; each phase boundary fires at most one notification + chime (`notifiedCompletionRef`).
+
+---
+
+## `0008` additions (`v0.2.0` / `versionCode 3`)
+
+### 08 · Clipboard Catcher — `/catcher`
+- Storage: `stb.dl.links.v1` (max 500 links), deduped by tracking-stripped `dedupeKey` (`linkDomains.ts`).
+- ON/OFF automatic capture is **foreground-only**: when STB returns to the foreground (`appStateChange` /
+  `visibilitychange`), it reads the clipboard once if the toggle is ON. **No background timer** — Android 10+
+  blocks background clipboard access, and STB does not try to bypass that.
+- `Share → STB` links are always routed into the Catcher (derived from `ToolsContext` android-share clips),
+  alongside manual **Catch links** / **Read clipboard** taps.
+- Groups: **All · TikTok · YouTube · Instagram · Other** (registrable-domain buckets, compact offline suffix
+  heuristic — not the full PSL). One tap queues **MP4** or **Audio** into Bulk Downloader under the same tab.
+
+### 09 · Bulk Downloader — `/downloader`
+- Storage: `stb.dl.tasks.v1` (max 200), `stb.dl.settings.v1`.
+- Per-item or bulk **MP4** / **Audio** choice before starting; destination is **STB Library** (app-private,
+  instant offline playback, zero storage permissions) or any **SAF folder** (`ACTION_OPEN_DOCUMENT_TREE`,
+  persisted URI grant). With SAF, STB keeps a library copy for instant playback and exports a copy to your folder.
+- Android engine: system **`DownloadManager`** over HTTPS into app-scoped staging → survives screen-off /
+  backgrounding, supports cancellation and cold-start reconciliation (`syncJobs`), with Wi-Fi-only,
+  charging-only (automatic mode), min-free-storage and per-file-size guards. Web/PWA uses streaming
+  `fetch` → IndexedDB (`stb-offline-media`) and reports CORS blocks honestly instead of failing silently.
+- **Honest audio contract (`AUDIO_CONTAINER_NOTE`):** links that are already `.mp3` stay **`.mp3`**; video/MP4
+  sources are **losslessly remuxed to `.m4a` (AAC)** with `MediaExtractor` + `MediaMuxer` (no re-encode,
+  no fake `.mp3` rename — Android has no built-in MP3 encoder). Web audio-extraction asks for the Android app.
+- Social watch pages show **`needs-extractor`** until your Electron resolver is ported — see
+  [`docs/DOWNLOADER_PORT.md`](./DOWNLOADER_PORT.md). No DRM / cookie / login bypass.
+
+### 10 · Offline Videos — `/offline-videos`
+- Vertical `scroll-snap` reel feed of finished video downloads (`buildOfflineFeed`), domain-filtered;
+  `IntersectionObserver` (≥60% visible) autoplays only the centered slide (starts muted for autoplay policy),
+  tap toggles play/pause, swipe moves between downloads. **No comments, no recommendations.**
+- **Audio tab** lists finished audio downloads with inline playback + native share/delete.
+- Playback uses `Capacitor.convertFileSrc()` for library files (or an LRU-evicted ≤1 GiB cache copy for SAF),
+  and IndexedDB object URLs on web.
+
+### 11 · Code Generator — `/code-generator` (two offline packs)
+- **QR & Barcodes:** Link, Wi-Fi (escaped `WIFI:` payloads), vCard 3.0 (CRLF + UTF-8-safe 75-octet folding),
+  Text, Email, Phone, SMS, Geo → QR (`uqr`, MIT, ECC L/M/Q/H) or CODE128 / EAN-13 / EAN-8 / UPC-A / ITF-14 /
+  CODE39 / Codabar / MSI / Pharmacode (`jsbarcode`, MIT, lazy-loaded). Pure GS1 mod-10 check digit
+  validation/auto-append. Crisp **SVG** + 2× **PNG** export via SAF/browser download.
+- **Dev & Data:** JSON→TS interfaces & JSON→Zod (optional keys + nullable unions across array objects),
+  `CREATE TABLE`→TS + typed mock row, cURL→`fetch` (multiline, `--json`, `-G`, `-F`, `-u` redacted by default,
+  `--insecure` never carried over), RFC 9562 **UUID v4 + monotonic UUID v7**, unbiased CSPRNG tokens,
+  seeded mock JSON, STB/React/HTML scaffolds, and a bounded **Regex Lab** (≤200 matches, 400 ms budget,
+  nested-quantifier ReDoS warning).
+
+### Daily tool tips (`stb.tips.{settings,runtime,webSeen}.v1`)
+- **≤1 tip per local day**, deterministic FNV-1a rotation over 16 real STB tips, default 10:00, quiet hours
+  21:00–08:00 (delivery inside quiet hours moves to quiet-end and is keyed to the actual delivery day).
+- Android: `@capacitor/local-notifications` low-importance silent channel `stb_daily_tips`, notification id
+  `7401`, inexact scheduling (no `SCHEDULE_EXACT_ALARM`), reuses existing `POST_NOTIFICATIONS` permission.
+  Actions: **Take me there** (deep link) · **Remind me later** (one +2 h reminder of the same tip, cancelled if
+  it would land in quiet hours) · **Notification settings** (STB tips card + Android app notification panel).
+- Web: honest in-app once-per-day dismissible tip card on the Tools home (no fake background push claim).

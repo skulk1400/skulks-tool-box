@@ -232,6 +232,8 @@ jobs:
 
       - name: Install & verify shared app
         shell: bash
+        env:
+          VITE_STB_GITHUB_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           npm ci

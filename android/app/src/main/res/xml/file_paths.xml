@@ -2,4 +2,8 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <external-path name="my_images" path="." />
     <cache-path name="my_cache_images" path="." />
+    <!-- Verified, SHA-256-checked STB self-update APKs staged for the system package installer. -->
+    <files-path name="stb_updates" path="updates/" />
+    <files-path name="stb_library" path="library/" />
+    <cache-path name="stb_playback_cache" path="playback/" />
 </paths>

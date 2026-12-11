@@ -10,7 +10,7 @@ import { CATEGORY_LABELS, mostOpenedTools, searchCatalog, TOOL_BY_ID, TOOL_CATAL
 import { FavoriteStarButton } from '../components/ToolBits';
 import { useTools } from '../state/ToolsContext';
 
-const CATEGORY_ORDER: Array<ToolCategory | 'all'> = ['all', 'everyday', 'files', 'safety', 'media', 'device'];
+const CATEGORY_ORDER: Array<ToolCategory | 'all'> = ['all', 'everyday', 'files', 'media', 'dev', 'safety', 'device'];
 
 function isCategory(value: string | null): value is ToolCategory | 'all' {
   return value !== null && Object.prototype.hasOwnProperty.call(CATEGORY_LABELS, value);

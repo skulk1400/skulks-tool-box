@@ -3,8 +3,12 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
 import {
+  ArrowDownToLine,
   ArrowLeftRight,
   ArrowUp,
+  Braces,
+  ListVideo,
+  Radar,
   AudioLines,
   Clipboard,
   Download,
@@ -29,6 +33,9 @@ import { MiniPlayer } from '../features/music/components/MiniPlayer';
 import { useMusicData } from '../features/music/state/MusicContext';
 import { formatCountdown } from '../features/tools/lib/focus';
 import { useTools } from '../features/tools/state/ToolsContext';
+import { UpdateDialog } from '../features/updates/components/UpdateDialog';
+import { useUpdates } from '../features/updates/state/UpdateContext';
+import { DailyTipBanner } from '../features/tips/components/DailyTipBanner';
 import version from '../../stb.version.json';
 import { useAppSettings } from './settings';
 
@@ -40,6 +47,10 @@ const NAV_ITEMS = [
   { to: '/link-scanner', label: 'Link Scanner', sub: 'Offline lookalike checks', icon: ShieldCheck, end: true },
   { to: '/focus', label: 'Focus Mode', sub: 'Tasks & lock-safe timer', icon: Timer, end: true },
   { to: '/clips', label: 'Clip Inbox', sub: 'Pinned snippets & shares', icon: Clipboard, end: true },
+  { to: '/catcher', label: 'Clipboard Catcher', sub: 'Auto-save & group links', icon: Radar, end: true },
+  { to: '/downloader', label: 'Bulk Downloader', sub: 'MP4 / audio queue + SAF', icon: ArrowDownToLine, end: true },
+  { to: '/offline-videos', label: 'Offline Videos', sub: 'Vertical swipe, no comments', icon: ListVideo, end: true },
+  { to: '/code-generator', label: 'Code Generator', sub: 'QR, barcodes & dev data', icon: Braces, end: true },
   { to: '/phone', label: 'This Phone', sub: 'Device & storage inspector', icon: Smartphone, end: true },
   { to: '/download', label: 'Get Android APK', sub: 'GitHub Releases', icon: Download, end: true },
 ] as const;
@@ -58,6 +69,10 @@ const PAGE_TITLES: Array<[RegExp, { title: string; slot: string }]> = [
   [/^\/link-scanner/, { title: 'Link Scanner', slot: '05 · LINK SCANNER' }],
   [/^\/focus/, { title: 'Focus Mode', slot: '06 · FOCUS' }],
   [/^\/clips/, { title: 'Clip Inbox', slot: '07 · CLIP INBOX' }],
+  [/^\/catcher/, { title: 'Clipboard Catcher', slot: '08 · LINK CATCHER' }],
+  [/^\/downloader/, { title: 'Bulk Downloader', slot: '09 · DOWNLOADER' }],
+  [/^\/offline-videos/, { title: 'Offline Videos', slot: '10 · OFFLINE VIDEOS' }],
+  [/^\/code-generator/, { title: 'Code Generator', slot: '11 · CODE GENERATOR' }],
   [/^\/music\/player/, { title: 'Now Playing', slot: '01 · STB MUSIC' }],
   [/^\/music\/queue/, { title: 'Queue', slot: '01 · STB MUSIC' }],
   [/^\/music/, { title: 'Music', slot: '01 · STB MUSIC' }],
@@ -72,6 +87,7 @@ export function AppShell() {
   const { notice, dismissNotice } = useMusicData();
   const { resolvedTheme, updateSettings } = useAppSettings();
   const { focus, focusRemainingMs } = useTools();
+  const { bannerVisible, candidate, openDialog } = useUpdates();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
   const locationRef = useRef(location);
@@ -153,9 +169,14 @@ export function AppShell() {
         <div className="rail-spacer" />
         <div className="rail-boundary">
           <Wrench size={15} />
-          <p>Offline-first utilities & local audio. Zero new permissions in {version.versionName}.</p>
+          <p>Offline-first utilities. v{version.versionName} adds only self-update install &amp; reboot tip-restore permissions.</p>
         </div>
         <nav className="rail-nav rail-bottom" aria-label="Toolbox">
+          {bannerVisible && candidate && (
+            <button type="button" className="rail-link rail-update-button" onClick={openDialog}>
+              <ArrowUp size={18} /><span><strong>Update to v{candidate.versionName}</strong><small>New version available</small></span>
+            </button>
+          )}
           <NavLink to="/settings" className={({ isActive }) => `rail-link ${isActive ? 'is-active' : ''}`}>
             <Settings size={18} /><span><strong>Settings</strong></span>
           </NavLink>
@@ -177,6 +198,11 @@ export function AppShell() {
               </Link>
             </div>
             <div className="topbar-actions">
+              {bannerVisible && candidate && (
+                <button type="button" className="topbar-update-chip" onClick={openDialog} aria-label={`Update STB to version ${candidate.versionName}`}>
+                  <ArrowUp size={13} /> v{candidate.versionName}
+                </button>
+              )}
               <button
                 type="button"
                 className="icon-button"
@@ -200,6 +226,7 @@ export function AppShell() {
         )}
 
         <main id="main-content" ref={mainRef} className="app-content">
+          {location.pathname === '/' && <DailyTipBanner />}
           <Outlet />
         </main>
 
@@ -255,6 +282,8 @@ export function AppShell() {
           </aside>
         </div>
       )}
+
+      <UpdateDialog />
 
       {notice && (
         <div className={`toast toast-${notice.tone}`} role={notice.tone === 'error' ? 'alert' : 'status'}>

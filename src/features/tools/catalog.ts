@@ -1,5 +1,9 @@
 import {
+  ArrowDownToLine,
   ArrowLeftRight,
+  Braces,
+  ListVideo,
+  Radar,
   FileText,
   Music2,
   ShieldCheck,
@@ -11,7 +15,7 @@ import {
 import type { ToolCategory } from './lib/usage';
 import { mostOpenedIds, rankIds } from './lib/usage';
 
-export type ToolId = 'documents' | 'convert' | 'link-scanner' | 'focus' | 'clips' | 'music' | 'phone';
+export type ToolId = 'documents' | 'convert' | 'link-scanner' | 'focus' | 'clips' | 'music' | 'phone' | 'catcher' | 'downloader' | 'offline-videos' | 'code-generator';
 
 export interface ToolDefinition {
   id: ToolId;
@@ -34,6 +38,7 @@ export const CATEGORY_LABELS: Record<ToolCategory | 'all', string> = {
   safety: 'Safety',
   media: 'Media',
   device: 'Device',
+  dev: 'Developer',
 };
 
 export const TOOL_CATALOG: readonly ToolDefinition[] = [
@@ -126,6 +131,58 @@ export const TOOL_CATALOG: readonly ToolDefinition[] = [
     icon: Smartphone,
     keywords: ['device', 'battery', 'storage', 'ram', 'thermal', 'specs', 'settings', 'hardware', 'android', 'diagnostics'],
     privacy: 'Read-only inspection; never reads IMEI, serial, ICCID, MAC or phone numbers.',
+    worksOffline: true,
+  },
+  {
+    id: 'catcher',
+    name: 'Clipboard Catcher',
+    shortName: 'Catcher',
+    route: '/catcher',
+    category: 'media',
+    slot: '08 · LINK CATCHER',
+    summary: 'Auto-save copied links into TikTok / YouTube / domain groups',
+    icon: Radar,
+    keywords: ['clipboard', 'catcher', 'tiktok', 'youtube', 'instagram', 'links', 'reels', 'shorts', 'save link', 'auto'],
+    privacy: 'Opt-in foreground-only clipboard checks as you return to STB (Android 10+ rule). Never polls in the background; links stay on-device.',
+    worksOffline: true,
+  },
+  {
+    id: 'downloader',
+    name: 'Bulk Downloader',
+    shortName: 'Downloader',
+    route: '/downloader',
+    category: 'media',
+    slot: '09 · DOWNLOADER',
+    summary: 'Queued MP4 video or audio downloads to your folder or STB Library',
+    icon: ArrowDownToLine,
+    keywords: ['download', 'bulk', 'mp4', 'mp3', 'm4a', 'audio', 'video', 'saver', 'folder', 'saf', 'queue', 'wifi'],
+    privacy: 'Direct/permitted media only. Android DownloadManager fetches over HTTPS; Wi-Fi/charging/storage guards apply. No DRM, cookies or login bypass; social extractors port from your Electron app.',
+    worksOffline: false,
+  },
+  {
+    id: 'offline-videos',
+    name: 'Offline Videos',
+    shortName: 'Offline',
+    route: '/offline-videos',
+    category: 'media',
+    slot: '10 · OFFLINE VIDEOS',
+    summary: 'Vertical swipe player for finished downloads — zero comments',
+    icon: ListVideo,
+    keywords: ['offline', 'videos', 'reels', 'vertical', 'swipe', 'player', 'watch', 'audio', 'library', 'no comments'],
+    privacy: 'Plays only files STB downloaded to this device or browser storage. No recommendations, comments or tracking.',
+    worksOffline: true,
+  },
+  {
+    id: 'code-generator',
+    name: 'Code Generator',
+    shortName: 'Codegen',
+    route: '/code-generator',
+    category: 'dev',
+    slot: '11 · CODE GENERATOR',
+    summary: 'Offline QR/barcodes + JSON→TS/Zod, SQL, cURL, UUIDs & mocks',
+    icon: Braces,
+    keywords: ['qr', 'barcode', 'ean', 'upc', 'code128', 'wifi qr', 'vcard', 'json', 'typescript', 'zod', 'sql', 'curl', 'fetch', 'uuid', 'token', 'regex', 'mock', 'scaffold', 'developer'],
+    privacy: 'Both packs run fully offline. Wi-Fi passwords, vCards and tokens never leave the device; cURL -u credentials are redacted by default.',
     worksOffline: true,
   },
 ] as const;

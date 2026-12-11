@@ -402,6 +402,198 @@ public class StbDevicePlugin extends Plugin {
         }
     }
 
+    // ---------------------------------------------------------------------
+    // Verified in-app self-update (GitHub Releases APK -> SHA-256 -> Package Installer)
+    // ---------------------------------------------------------------------
+
+    private static final long MAX_UPDATE_APK_BYTES = 256L * 1024 * 1024;
+
+    private static boolean isTrustedApkHost(String host) {
+        if (host == null) return false;
+        String h = host.toLowerCase(Locale.ROOT);
+        return h.equals("github.com") || h.endsWith(".githubusercontent.com");
+    }
+
+    private void emitUpdateProgress(String phase, long received, long total, @Nullable String sha) {
+        JSObject event = new JSObject();
+        event.put("phase", phase);
+        event.put("receivedBytes", received);
+        event.put("totalBytes", total);
+        if (sha != null) event.put("sha256", sha);
+        notifyListeners("updateInstallProgress", event);
+    }
+
+    private static String sha256OfFile(File file) throws Exception {
+        java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+        try (java.io.InputStream in = new java.io.BufferedInputStream(new java.io.FileInputStream(file))) {
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = in.read(buffer)) != -1) digest.update(buffer, 0, read);
+        }
+        StringBuilder hex = new StringBuilder(64);
+        for (byte b : digest.digest()) hex.append(String.format(Locale.ROOT, "%02x", b));
+        return hex.toString();
+    }
+
+    @PluginMethod
+    public void downloadAndInstallUpdate(PluginCall call) {
+        String rawUrl = call.getString("url", "");
+        String expectedSha = call.getString("sha256", "");
+        String fileName = safeFileName(call.getString("fileName", "stb-update.apk"), ".apk");
+        if (!fileName.endsWith(".apk")) fileName = fileName + ".apk";
+        final long expectedBytes = call.getLong("expectedBytes", 0L);
+        if (expectedSha == null || !expectedSha.matches("(?i)^[a-f0-9]{64}$")) {
+            call.reject("A SHA-256 checksum is required before STB will install an update.");
+            return;
+        }
+        final String sha = expectedSha.toLowerCase(Locale.ROOT);
+        final Uri initial;
+        try {
+            URI parsed = new URI(rawUrl == null ? "" : rawUrl.trim());
+            if (!"https".equalsIgnoreCase(parsed.getScheme()) || !isTrustedApkHost(parsed.getHost()) || parsed.getUserInfo() != null) {
+                call.reject("STB updates only download over HTTPS from the official GitHub release hosts.");
+                return;
+            }
+            initial = Uri.parse(parsed.toASCIIString());
+        } catch (Exception error) {
+            call.reject("Invalid update URL.", error);
+            return;
+        }
+        final String finalName = fileName;
+        executor.execute(() -> {
+            File dir = new File(getContext().getFilesDir(), "updates");
+            File target = new File(dir, finalName);
+            File part = new File(dir, finalName + ".part");
+            try {
+                if (!dir.exists() && !dir.mkdirs()) throw new IllegalStateException("Could not create the updates folder.");
+                // Reuse an already verified download (e.g. after granting "Install unknown apps").
+                if (target.isFile() && target.length() > 0 && sha.equals(sha256OfFile(target))) {
+                    emitUpdateProgress("cached", target.length(), target.length(), sha);
+                    launchVerifiedApk(target, sha, true, call);
+                    return;
+                }
+
+                java.net.HttpURLConnection conn = null;
+                Uri current = initial;
+                try {
+                    int redirects = 0;
+                    while (true) {
+                        java.net.URL url = new java.net.URL(current.toString());
+                        if (!"https".equalsIgnoreCase(url.getProtocol()) || !isTrustedApkHost(url.getHost()) || url.getUserInfo() != null) {
+                            throw new SecurityException("Update redirect left the trusted GitHub HTTPS hosts.");
+                        }
+                        conn = (java.net.HttpURLConnection) url.openConnection();
+                        conn.setInstanceFollowRedirects(false);
+                        conn.setConnectTimeout(15_000);
+                        conn.setReadTimeout(30_000);
+                        conn.setRequestProperty("Accept", "application/octet-stream");
+                        conn.setRequestProperty("User-Agent", "SkulksToolBox-Android-Updater");
+                        int status = conn.getResponseCode();
+                        if (status >= 300 && status < 400) {
+                            String location = conn.getHeaderField("Location");
+                            conn.disconnect();
+                            if (location == null || ++redirects > 6) throw new java.io.IOException("Too many update redirects.");
+                            current = Uri.parse(new java.net.URL(url, location).toString());
+                            continue;
+                        }
+                        if (status != 200) throw new java.io.IOException("GitHub returned HTTP " + status + " for the APK.");
+                        break;
+                    }
+                    long total = conn.getContentLengthLong();
+                    if (total > MAX_UPDATE_APK_BYTES || expectedBytes > MAX_UPDATE_APK_BYTES) {
+                        throw new IllegalStateException("APK exceeds the 256 MiB update safety limit.");
+                    }
+                    if (expectedBytes > 0 && total > 0 && total != expectedBytes) {
+                        throw new SecurityException("APK size (" + total + ") does not match the signed release feed (" + expectedBytes + ").");
+                    }
+                    long free = new StatFs(dir.getAbsolutePath()).getAvailableBytes();
+                    long needed = (total > 0 ? total : expectedBytes) + 32L * 1024 * 1024;
+                    if (needed > 0 && free < needed) throw new IllegalStateException("Not enough free storage to stage this update.");
+
+                    java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+                    long received = 0;
+                    long lastEmit = 0;
+                    emitUpdateProgress("downloading", 0, Math.max(total, 0), null);
+                    try (java.io.InputStream in = new java.io.BufferedInputStream(conn.getInputStream());
+                         FileOutputStream out = new FileOutputStream(part)) {
+                        byte[] buffer = new byte[64 * 1024];
+                        int read;
+                        while ((read = in.read(buffer)) != -1) {
+                            received += read;
+                            if (received > MAX_UPDATE_APK_BYTES) throw new IllegalStateException("APK exceeded the 256 MiB limit mid-download.");
+                            digest.update(buffer, 0, read);
+                            out.write(buffer, 0, read);
+                            if (received - lastEmit >= 256 * 1024) {
+                                lastEmit = received;
+                                emitUpdateProgress("downloading", received, Math.max(total, 0), null);
+                            }
+                        }
+                        out.flush();
+                        out.getFD().sync();
+                    }
+                    StringBuilder hex = new StringBuilder(64);
+                    for (byte b : digest.digest()) hex.append(String.format(Locale.ROOT, "%02x", b));
+                    String actual = hex.toString();
+                    emitUpdateProgress("verifying", received, Math.max(total, received), actual);
+                    if (!sha.equals(actual)) {
+                        //noinspection ResultOfMethodCallIgnored
+                        part.delete();
+                        throw new SecurityException("SHA-256 mismatch: expected " + sha + " but downloaded " + actual + ". Nothing was installed.");
+                    }
+                    if (target.exists() && !target.delete()) throw new IllegalStateException("Could not replace the previous staged APK.");
+                    if (!part.renameTo(target)) throw new IllegalStateException("Could not finalize the verified APK.");
+                    launchVerifiedApk(target, sha, false, call);
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+            } catch (Exception error) {
+                //noinspection ResultOfMethodCallIgnored
+                part.delete();
+                call.reject(error.getMessage() == null ? "Update download failed; your current STB is unchanged." : error.getMessage(), error);
+            }
+        });
+    }
+
+    private void launchVerifiedApk(File apk, String sha, boolean reused, PluginCall call) {
+        mainHandler.post(() -> {
+            try {
+                Context context = getContext();
+                if (Build.VERSION.SDK_INT >= 26 && !context.getPackageManager().canRequestPackageInstalls()) {
+                    emitUpdateProgress("needs-permission", apk.length(), apk.length(), sha);
+                    Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.getPackageName()));
+                    Activity activity = getActivity();
+                    if (activity != null) activity.startActivity(settings);
+                    else {
+                        settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        context.startActivity(settings);
+                    }
+                    JSObject out = new JSObject();
+                    out.put("started", false);
+                    out.put("needsUnknownApps", true);
+                    out.put("verifiedSha256", sha);
+                    out.put("reusedVerifiedDownload", reused);
+                    call.resolve(out);
+                    return;
+                }
+                Uri uri = FileProvider.getUriForFile(context, context.getPackageName() + ".fileprovider", apk);
+                Intent install = new Intent(Intent.ACTION_VIEW);
+                install.setDataAndType(uri, "application/vnd.android.package-archive");
+                install.setClipData(ClipData.newRawUri(apk.getName(), uri));
+                install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(install);
+                emitUpdateProgress("installing", apk.length(), apk.length(), sha);
+                JSObject out = new JSObject();
+                out.put("started", true);
+                out.put("needsUnknownApps", false);
+                out.put("verifiedSha256", sha);
+                out.put("reusedVerifiedDownload", reused);
+                call.resolve(out);
+            } catch (Exception error) {
+                call.reject("Could not open Android's package installer: " + error.getMessage(), error);
+            }
+        });
+    }
+
     /** Opens an http(s) link in the user's browser; rejects credentials, control chars and non-web schemes. */
     @PluginMethod
     public void openExternal(PluginCall call) {

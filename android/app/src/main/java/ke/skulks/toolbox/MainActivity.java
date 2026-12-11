@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
         // Local Capacitor plugins must be registered before super.onCreate().
         registerPlugin(StbMusicPlugin.class);
         registerPlugin(StbDevicePlugin.class);
+        registerPlugin(StbDownloaderPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         StbDevicePlugin.enqueueSharedIntent(getIntent());

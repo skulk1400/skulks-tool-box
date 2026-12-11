@@ -78,3 +78,26 @@ Date: **2026-12-08 (UTC)** · Build environment: Linux x86_64 sandbox, **Node 24
 4. **Android Music:** grant **Music & audio** on **Scan device audio** (and test denying it → **Pick audio files** / **Pick folder** still works); play local MP3/FLAC/M4A; background the app & lock screen → play/pause/next/previous/seek from notification & headset; unplug wired/BT audio → pauses; open DSP panel → check reported hardware bands/range & bass boost; try 6 s crossfade vs gapless (0 s) and **Sleep → End of track**.
 5. **This Phone (Android):** compare free/total storage, model/SoC/RAM/battery/display Hz/HDR & Camera2 fields against Settings → About phone; export JSON and confirm no IMEI/serial/phone/MAC; tap Wi-Fi, Bluetooth, Internet, Battery, Display, Storage, Usage access, Developer, and Install unknown apps shortcuts on your OEM skin.
 6. **Release feed dry run:** `node .\scripts\release-manifest.mjs --configure-only --repo YOU/skulks-tool-box` → push → Vercel import (Node 24) → Actions → **Build Android APK & publish release** with `publish: false` first (validates R8 + signing path), then add the 4 signing secrets, bump `versionCode` for each new public build, and run with `publish: true` → verify `/download` shows size/SHA-256 and the downloaded APK hash matches.
+
+---
+
+## `0008` verification evidence (2026-12-11, sandbox)
+
+- **Web/tooling gate:** `npm run verify` → `tsc --noEmit` clean, `eslint . --max-warnings=0` clean,
+  Vitest **159/159 across 28 files**, Vite production build green. `npm audit` → **0 vulnerabilities**
+  (new runtime deps `uqr@0.1.3` MIT, `jsbarcode@3.12.3` MIT, `@capacitor/local-notifications@9.0.0`).
+- **Production route smoke (`vite preview`):** 16/16 routes + hashed entry JS/CSS + `/sw.js`
+  (`stb-shell-v0.2.0-b1`) + `/releases.json` all HTTP 200, including `/catcher`, `/downloader`,
+  `/offline-videos`, `/code-generator`.
+- **Native debug build:** `:app:assembleDebug` **BUILD SUCCESSFUL** (AGP 9.4.1 / Gradle 9.8.2 / JDK 21 /
+  SDK android-37.0), `versionCode 3`, `0.2.0-debug`, API 26–37. Debug APK 9,225,646 B, SHA-256
+  `bfde24d1bf4469798f91722fb19127aed79bfef564b0c39b21ceb2851c912246` (debug cert `80c97241…`; CI signs the
+  release APK with the STB RSA-4096 key for in-place upgrades — do **not** sideload the debug APK over release).
+- **Merged-manifest audit (`aapt2 dump badging`):** compared with `0006`, the only new permissions are
+  `REQUEST_INSTALL_PACKAGES` (verified self-update) and `RECEIVE_BOOT_COMPLETED` (reschedule tomorrow's daily
+  tip after reboot). `SCHEDULE_EXACT_ALARM` / `USE_EXACT_ALARM` from the notifications library are explicitly
+  removed via `tools:node="remove"`; no background-clipboard, broad-storage or exact-alarm access.
+- **2 GB sandbox build recipe (important for low-RAM machines):** keep the project, `GRADLE_USER_HOME`,
+  **`ANDROID_USER_HOME`** and `java.io.tmpdir` on **ext4** (AAPT2/keystore locks under JuiceFS/FUSE `~/.android`
+  stall builds), and cap heaps (`-Xmx768m -XX:+UseSerialGC`, `kotlin.daemon.jvmargs=-Xmx512m`, one worker).
+  CI runners (16 GB) and normal PCs do not need the SerialGC/ext4 workaround.

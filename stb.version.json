@@ -1,8 +1,8 @@
 {
     "appId":  "ke.skulks.toolbox",
-    "versionName":  "0.1.1",
-    "versionCode":  2,
+    "versionName":  "0.2.0",
+    "versionCode":  3,
     "bootstrapId":  "stb-bootstrap-0001",
-    "lastUpdateId":  "stb-update-0007",
-    "updateSequence":  7
+    "lastUpdateId":  "stb-update-0008",
+    "updateSequence":  8
 }

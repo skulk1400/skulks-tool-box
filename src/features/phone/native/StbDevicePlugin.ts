@@ -259,6 +259,20 @@ export interface SharedTextPayload {
   receivedAt?: number;
 }
 
+export interface UpdateInstallProgress {
+  phase: 'downloading' | 'verifying' | 'cached' | 'needs-permission' | 'installing';
+  receivedBytes: number;
+  totalBytes: number;
+  sha256?: string;
+}
+
+export interface UpdateInstallResult {
+  started: boolean;
+  needsUnknownApps?: boolean;
+  verifiedSha256?: string;
+  reusedVerifiedDownload?: boolean;
+}
+
 export interface StbDeviceNativePlugin {
   getDeviceReport(): Promise<AndroidDeviceReport>;
   openSettings(options: { target: SettingsTarget }): Promise<{ opened: boolean; label: string; fallback?: boolean }>;
@@ -268,7 +282,9 @@ export interface StbDeviceNativePlugin {
   shareContent(options: NativeSharePayload): Promise<{ shared: boolean }>;
   openExternal(options: { url: string }): Promise<{ opened: boolean }>;
   consumeSharedText(): Promise<SharedTextPayload>;
+  downloadAndInstallUpdate(options: { url: string; sha256: string; fileName: string; expectedBytes?: number | null }): Promise<UpdateInstallResult>;
   addListener(eventName: 'sharedText', listener: (event: { available: boolean; receivedAt?: number }) => void): Promise<{ remove: () => Promise<void> }>;
+  addListener(eventName: 'updateInstallProgress', listener: (event: UpdateInstallProgress) => void): Promise<{ remove: () => Promise<void> }>;
 }
 
 export const StbDeviceNative = registerPlugin<StbDeviceNativePlugin>('StbDevice');

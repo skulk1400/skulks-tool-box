@@ -1,5 +1,5 @@
 /* STB app-shell worker. Audio files and APK/release feeds never pass through this cache. */
-const VERSION = 'stb-shell-v0.1.1-b1';
+const VERSION = 'stb-shell-v0.2.0-b1';
 const SHELL = [
   '/',
   '/index.html',
@@ -8,6 +8,10 @@ const SHELL = [
   '/link-scanner',
   '/focus',
   '/clips',
+  '/catcher',
+  '/downloader',
+  '/offline-videos',
+  '/code-generator',
   '/music',
   '/phone',
   '/download',

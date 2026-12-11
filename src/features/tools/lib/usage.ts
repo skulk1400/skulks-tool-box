@@ -1,4 +1,4 @@
-export type ToolCategory = 'everyday' | 'files' | 'media' | 'safety' | 'device';
+export type ToolCategory = 'everyday' | 'files' | 'media' | 'safety' | 'device' | 'dev';
 
 export interface ToolUsageEntry {
   opens: number;
